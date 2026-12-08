@@ -4,8 +4,16 @@ services:
     ports:
       - "3000:3000"
     environment:
-      PORT: "3000"
-      DATA_DIR: /data
+      - PORT=3000
+      - DATA_DIR=/data
+      - BREVO_API_KEY
+      - EMAIL_FROM
+      - OWNER_EMAIL
+      - APP_URL
+      - RESEND_API_KEY
+      - TURNSTILE_SITE_KEY
+      - TURNSTILE_SECRET_KEY
+      - GOOGLE_CLIENT_ID
     volumes:
       - siap-data:/data
 volumes:
