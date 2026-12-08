@@ -1,0 +1,649 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SIAP Aman — Pemeriksa Keamanan Web</title>
+<meta name="description" content="SIAP Aman memeriksa keamanan situs web secara pasif: HTTPS, sertifikat TLS, header keamanan, cookie, dan security.txt. Skor 0–100, bukti teknis, dan laporan siap kirim untuk program bug bounty.">
+<meta property="og:title" content="SIAP Aman — Pemeriksa Keamanan Web">
+<meta property="og:description" content="Periksa keamanan situsmu dalam hitungan detik. Skor, bukti teknis, dan laporan profesional siap kirim.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="/og-image.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#121614">
+<link rel="icon" href="logo-icon.webp">
+<script>
+(function(){ try{ var t=localStorage.getItem("siap_theme")||"system"; var dark = t==="dark" || (t==="system" && window.matchMedia("(prefers-color-scheme: dark)").matches); document.documentElement.dataset.theme = dark?"dark":"light"; document.documentElement.dataset.themePref=t; }catch(e){ document.documentElement.dataset.theme="dark"; } })();
+</script>
+<style>
+:root{--bg:#121614;--card:#1c221f;--line:#344039;--text:#f0f5f2;--muted:#a0afa6;--ok:#2fd08c;--bad:#ff6b6b;--warn:#ffb020;--info:#90a4ae;--accent:#17a34a;--input-bg:#141a17;--ev-bg:#0d100e;--danger-bg:#3a2020;--danger-tx:#ff9696}
+html[data-theme="light"]{--bg:#f7f9f8;--card:#ffffff;--line:#d7e0db;--text:#14211a;--muted:#5c6e64;--ok:#128c50;--bad:#c83232;--warn:#b4780a;--info:#546e7a;--accent:#17a34a;--input-bg:#ffffff;--ev-bg:#f2f6f3;--danger-bg:#fdecec;--danger-tx:#c83232}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--text)}
+.wrap{max-width:880px;margin:0 auto;padding:16px}
+.topbar{display:flex;align-items:center;justify-content:space-between;padding:14px 16px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:5}
+.topbar img{height:34px}
+.nav{display:flex;gap:6px;flex-wrap:wrap}
+.nav a{color:var(--muted);text-decoration:none;font-size:14px;padding:7px 10px;border-radius:8px}
+.nav a.on{color:var(--text);background:var(--card)}
+h1{font-size:28px;margin:14px 0 8px;line-height:1.25}
+h2{font-size:21px;margin:18px 0 8px}
+h3{font-size:17px;margin:14px 0 8px}
+.sub,.muted{color:var(--muted);font-size:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:14px;overflow:hidden}
+label{font-size:14px;color:var(--muted)}
+input[type=text],input[type=email],input[type=password]{width:100%;padding:12px;border-radius:8px;border:1px solid var(--line);background:var(--input-bg);color:var(--text);font-size:16px;margin:6px 0 10px}
+input:focus{outline:2px solid var(--accent);outline-offset:1px}
+.check{display:flex;gap:8px;align-items:flex-start;font-size:14px;margin:8px 0}
+button,.btn{background:var(--accent);color:#fff;border:0;border-radius:8px;padding:12px 16px;font-size:16px;font-weight:600;cursor:pointer;width:100%;display:block;text-align:center;text-decoration:none}
+button:disabled{opacity:.5}
+.ghost{background:transparent;color:var(--ok);border:1px solid var(--accent)}
+.danger{background:var(--danger-bg);color:var(--danger-tx)}
+.btnrow{display:flex;gap:8px;margin-top:8px}.btnrow>*{flex:1}
+.err{color:var(--bad);font-size:14px;min-height:18px}
+.okmsg{color:var(--ok);font-size:14px}
+.score{display:flex;align-items:center;gap:16px}
+.num{font-size:54px;font-weight:800}
+.grade{font-size:20px;font-weight:700}
+.row{border-top:1px solid var(--line);padding:12px 0}.row:first-child{border-top:0}
+.t{font-weight:600}
+.st-lolos{color:var(--ok);font-weight:600}.st-gagal{color:var(--bad);font-weight:600}.st-peringatan{color:var(--warn);font-weight:600}.st-info{color:var(--info);font-weight:600}
+.sev-tinggi{color:var(--bad);font-weight:600}.sev-sedang{color:var(--warn);font-weight:600}.sev-rendah{color:var(--muted)}
+details{margin-top:6px}summary{cursor:pointer;color:var(--ok);font-size:14px}
+pre.ev{background:var(--ev-bg);border:1px solid var(--line);border-radius:8px;padding:10px;white-space:pre-wrap;word-break:break-word;font-size:13px;color:var(--ok)}
+textarea{width:100%;min-height:160px;background:var(--input-bg);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:10px;font-family:monospace;font-size:13px}
+.closeX{float:right;width:38px;height:38px;border-radius:50%;border:1px solid var(--muted);background:transparent;color:var(--text);font-size:20px;line-height:1;padding:0}
+.menu{display:block;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:10px;color:var(--text);text-decoration:none}
+.menu b{display:block;font-size:16px}.menu span{color:var(--muted);font-size:13px}
+.radar{width:220px;height:220px;margin:18px auto;border-radius:50%;border:2px solid var(--accent);position:relative;overflow:hidden;background:radial-gradient(circle,transparent 0 32%,rgba(23,163,74,.12) 33% 34%,transparent 35% 62%,rgba(23,163,74,.12) 63% 64%,transparent 65%)}
+.radar:before{content:"";position:absolute;inset:0;background:conic-gradient(from 0deg,rgba(47,208,140,.55),transparent 70deg);animation:sweep 2.2s linear infinite}
+.radar:after{content:"";position:absolute;left:50%;top:50%;width:10px;height:10px;margin:-5px;border-radius:50%;background:var(--ok)}
+@keyframes sweep{to{transform:rotate(360deg)}}
+.dot{position:absolute;width:9px;height:9px;border-radius:50%}
+.progress{height:12px;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.progress>div{height:100%;background:var(--accent);transition:width .5s}
+.steps{list-style:none;padding:0;margin:12px 0}
+.steps li{padding:6px 0;color:var(--muted)}
+.steps li.done{color:var(--ok);font-weight:600}
+.steps li.now{color:var(--text);font-weight:600}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:center;justify-content:center;padding:16px;z-index:20}
+.modal.open{display:flex}
+.modal .box{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px;max-width:420px;width:100%}
+.price{font-size:34px;font-weight:800}
+.pro{border:2px solid var(--accent)}
+footer{color:var(--muted);font-size:13px;text-align:center;padding:18px 0 28px}
+footer a{color:var(--muted)}
+@media print{body{background:#fff;color:#000}.topbar,.noprint,footer{display:none}.card{border:1px solid #ccc;background:#fff}.muted,.sub{color:#444}pre.ev{background:#f4f4f4;color:#000}}
+
+/* polesan profesional */
+*{transition:background-color .15s ease,border-color .15s ease,color .15s ease}
+button{transition:transform .08s ease,background-color .15s ease,opacity .15s ease}
+button:active{transform:scale(.98)}
+:focus-visible{outline:2px solid var(--ok);outline-offset:2px}
+.card,.panel{animation:fadein .25s ease}
+@keyframes fadein{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.radar .sweep{animation:none!important}}
+.skel{border-radius:8px;background:linear-gradient(100deg,var(--card) 40%,var(--line) 50%,var(--card) 60%);background-size:200% 100%;animation:sk 1.2s infinite;min-height:18px}
+@keyframes sk{to{background-position:-200% 0}}
+.ic{width:18px;height:18px;vertical-align:-3px;flex:none}
+.statstrip{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:18px 0}
+.statstrip .st{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;text-align:center}
+.statstrip .st b{font-size:26px;color:var(--ok);display:block}
+.hero-visual{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px;margin:20px 0}
+.browserbar{display:flex;gap:6px;align-items:center;margin-bottom:12px}
+.browserbar i{width:10px;height:10px;border-radius:50%;background:var(--line);display:block}
+.bottomnav{display:none}
+@media(max-width:640px){
+  .topbar nav{display:none}
+  .bottomnav{display:flex;position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);z-index:50;padding:6px 4px calc(6px + env(safe-area-inset-bottom))}
+  .bottomnav a{flex:1;color:var(--muted);font-size:12px;text-align:center;padding:8px 2px;text-decoration:none}.bottomnav a.on{color:var(--ok)}
+  .bottomnav button.on{color:var(--ok)}
+  body{padding-bottom:76px}
+}
+@media print{
+  @page{margin:16mm 14mm;@bottom-center{content:"SIAP Aman — Laporan Pemeriksaan Keamanan Web · Halaman " counter(page) " dari " counter(pages);font-size:9px;color:#555}}
+  .print-head{display:flex!important;justify-content:space-between;align-items:center;border-bottom:2px solid #17a34a;padding-bottom:8px;margin-bottom:14px}
+  .print-head img{height:34px}
+  .print-head .ph-meta{text-align:right;font-size:10px;color:#333}
+  .finding{break-inside:avoid}
+}
+.print-head{display:none}
+.themeBtn{width:40px;height:40px;border-radius:50%;border:1px solid var(--line);background:transparent;color:var(--text);display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0;flex:none}
+.themeBtn svg{width:20px;height:20px}
+.topright{display:flex;align-items:center;gap:10px}
+.ringwrap{display:flex;gap:22px;align-items:center;flex-wrap:wrap;margin:14px 0}
+.ring{position:relative;width:190px;height:190px;flex:none;margin:0 auto}
+.ring svg{transform:rotate(-90deg)}
+.ring .ringnum{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.ring .ringnum b{font-size:38px;line-height:1}
+.ring .ringnum span{color:var(--muted);font-size:13px}
+.ringsteps{flex:1;min-width:240px}
+.steps li .stic{display:inline-flex;width:24px;height:24px;border-radius:50%;align-items:center;justify-content:center;margin-right:8px;font-size:13px;border:2px solid var(--line);vertical-align:-6px}
+.steps li.done .stic{background:var(--accent);border-color:var(--accent);color:#fff}
+.steps li.now .stic{border-color:var(--warn);color:var(--warn)}
+.themeopts{display:flex;gap:8px;flex-wrap:wrap}
+.themeopts button{width:auto;flex:1;min-width:130px}
+.themeopts button.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+.dashhead{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.dashhead .btn{width:auto;padding:11px 18px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin:16px 0}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px}
+.kpi .kl{color:var(--muted);font-size:13px}
+.kpi .kv{font-size:28px;font-weight:800;margin:6px 0 2px}
+.kpi .ks{color:var(--muted);font-size:13px}
+.dashgrid{display:grid;grid-template-columns:2fr 1fr;gap:12px}
+@media(max-width:760px){.dashgrid{grid-template-columns:1fr}}
+.recent a{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:12px 4px;border-top:1px solid var(--line);color:var(--text);text-decoration:none}
+.recent a:first-of-type{border-top:0}
+.recent .rs{font-weight:700}
+.usagebar{height:10px;border-radius:6px;background:var(--line);overflow:hidden;margin-top:8px}
+.usagebar>div{height:100%;background:var(--accent)}
+</style>
+</head>
+<body>
+<header class="topbar">
+  <a href="#/"><img id="brandLogo" src="logo-wordmark-putih.webp" alt="SIAP Aman"></a>
+  <div class="topright"><nav class="nav" id="nav"></nav><button class="themeBtn" id="themeBtn" title="Ganti tema" aria-label="Ganti tema gelap atau terang"></button></div>
+</header>
+<main class="wrap" id="app"></main>
+<nav class="bottomnav" id="bottomNav" aria-label="Navigasi utama"></nav>
+<footer>SIAP Aman · Sistem Informasi Akbar Platform<br><a href="#/syarat">Syarat Layanan</a> · <a href="#/privasi">Kebijakan Privasi</a> · <a href="#/kontak">Kontak</a></footer>
+
+<div class="modal" id="logoutModal"><div class="box">
+  <h3 style="margin-top:0">Keluar dari akun?</h3>
+  <p class="muted">Kamu harus masuk lagi untuk memakai SIAP Aman.</p>
+  <button class="danger" id="logoutYes">Ya, Keluar</button>
+  <div style="height:8px"></div>
+  <button class="ghost" id="logoutNo">Batal</button>
+</div></div>
+
+<script>
+const $=(id)=>document.getElementById(id);
+const app=$("app");
+let token=localStorage.getItem("siap_token")||"";
+let me=null;
+let pollTimer=null;
+
+async function api(path,opts={}){
+  const r=await fetch(path,{method:opts.method||"GET",headers:{"Content-Type":"application/json",...(token?{Authorization:"Bearer "+token}:{})},body:opts.body?JSON.stringify(opts.body):undefined});
+  const data=await r.json().catch(()=>({}));
+  if(!r.ok) throw new Error(data.error||"Terjadi kesalahan");
+  return data;
+}
+function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
+
+// ---------- Ikon vektor SIAP Aman (satu set, konsisten) ----------
+const ICONS={
+  check:'<path d="M20 6 9 17l-5-5"/>',
+  x:'<path d="M18 6 6 18M6 6l12 12"/>',
+  alert:'<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/>',
+  info:'<circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/>',
+  shield:'<path d="M12 22s8-3.6 8-10V5l-8-3-8 3v7c0 6.4 8 10 8 10z"/><path d="m9 11.5 2 2 4-4.5"/>',
+  lock:'<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+  file:'<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M9 13h6M9 17h6"/>',
+  chart:'<path d="M3 3v18h18"/><path d="m7 14 4-4 3 3 5-6"/>',
+  clock:'<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
+  download:'<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5M12 15V3"/>',
+  search:'<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>',
+  award:'<circle cx="12" cy="8" r="6"/><path d="M15.5 13 17 22l-5-3-5 3 1.5-9"/>'
+};
+function ic(name,size){ return `<svg class="ic" ${size?`style="width:${size}px;height:${size}px"`:''} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]||""}</svg>`; }
+function statusIc(status){ return ic(status==="lolos"?"check":status==="gagal"?"x":status==="peringatan"?"alert":"info"); }
+
+// ---------- Bahasa (ID/EN) ----------
+const I18N={
+ id:{dasbor:"Dasbor",pemeriksa:"Pemeriksa",jadwal:"Jadwal",riwayat:"Riwayat",program:"Program",bantuan:"Bantuan",akun:"Akun",beranda:"Beranda",harga:"Harga",masuk:"Masuk",daftar:"Daftar",periksaSitus:"+ Periksa Situs",skorTerakhir:"Skor terakhir",temuanTinggi:"Temuan tingkat tinggi",bulanIni:"Pemeriksaan bulan ini",totalPeriksa:"Total pemeriksaan",trenSkor:"Tren skor",temuanTerakhir:"Temuan pemeriksaan terakhir",periksaTerbaru:"Pemeriksaan terbaru",hasil:"Hasil Pemeriksaan",detail:"Detail pemeriksaan",unduhPdf:"Unduh PDF",unduhWord:"Unduh Word",cetak:"Cetak",salin:"Salin laporan",periksaLain:"Periksa situs lain",sedang:"Sedang Memeriksa",batalkan:"Batalkan pemeriksaan",selesai:"selesai",akunSaya:"Akun Saya",bahasa:"Bahasa / Language",jadwalJudul:"Jadwal Pemeriksaan",tim:"Tim Saya",status:"Status Layanan",lolos:"Lolos",gagal:"Gagal",peringatan:"Peringatan",info:"Info",tingkat:"tingkat",bukti:"Bukti teknis",dampak:"Dampak & cara perbaikan",perubahan:"Perubahan dari pemeriksaan sebelumnya",baru:"BARU",diperbaiki:"DIPERBAIKI",detailTls:"Detail Sertifikat & TLS",mulaiGratis:"Mulai Gratis",lihatContoh:"Lihat Contoh Laporan",kenapa:"Kenapa SIAP Aman",caraKerja:"Cara kerja",masukJudul:"Masuk ke akunmu",masukGoogle:"Masuk dengan Google",atauEmail:"atau email + kata sandi",lupa:"Lupa kata sandi?",belumAkun:"Belum punya akun?",sudahAkun:"Sudah punya akun?",daftarJudul:"Buat akun gratis",periksaSekarang:"Periksa sekarang",alamatSitus:"Alamat situs",riwayatJudul:"Riwayat Pemeriksaan",programJudul:"Info Lomba & Program Indonesia",bantuanJudul:"Pusat Bantuan",hargaJudul:"Paket Harga",notif:"Pemberitahuan",kunciApi:"Kunci API",buatKunci:"Buat Kunci Baru",salinKunci:"Salin Kunci",hapusKunci:"Hapus Kunci",tambahJadwal:"Tambah Jadwal",simpanJadwal:"Simpan Jadwal",undang:"Undang Anggota",buatTim:"Buat Tim",periksaTim:"Pemeriksaan Tim",sentuhTitik:"Sentuh titik untuk melihat skornya"},
+ en:{dasbor:"Dashboard",pemeriksa:"Scanner",jadwal:"Schedules",riwayat:"History",program:"Programs",bantuan:"Help",akun:"Account",beranda:"Home",harga:"Pricing",masuk:"Log in",daftar:"Sign up",periksaSitus:"+ Scan a Site",skorTerakhir:"Latest score",temuanTinggi:"High-severity findings",bulanIni:"Scans this month",totalPeriksa:"Total scans",trenSkor:"Score trend",temuanTerakhir:"Latest scan findings",periksaTerbaru:"Recent scans",hasil:"Scan Results",detail:"Scan details",unduhPdf:"Download PDF",unduhWord:"Download Word",cetak:"Print",salin:"Copy report",periksaLain:"Scan another site",sedang:"Scanning",batalkan:"Cancel scan",selesai:"done",akunSaya:"My Account",bahasa:"Bahasa / Language",jadwalJudul:"Scan Schedules",tim:"My Team",status:"Service Status",lolos:"Pass",gagal:"Fail",peringatan:"Warning",info:"Info",tingkat:"severity",bukti:"Technical evidence",dampak:"Impact & fix",perubahan:"Changes since previous scan",baru:"NEW",diperbaiki:"FIXED",detailTls:"Certificate & TLS Details",mulaiGratis:"Start Free",lihatContoh:"View Sample Report",kenapa:"Why SIAP Aman",caraKerja:"How it works",masukJudul:"Log in to your account",masukGoogle:"Sign in with Google",atauEmail:"or email + password",lupa:"Forgot password?",belumAkun:"No account yet?",sudahAkun:"Already have an account?",daftarJudul:"Create a free account",periksaSekarang:"Scan now",alamatSitus:"Site address",riwayatJudul:"Scan History",programJudul:"Indonesian Programs & Competitions",bantuanJudul:"Help Center",hargaJudul:"Pricing",notif:"Notifications",kunciApi:"API Key",buatKunci:"Create New Key",salinKunci:"Copy Key",hapusKunci:"Delete Key",tambahJadwal:"Add Schedule",simpanJadwal:"Save Schedule",undang:"Invite Member",buatTim:"Create Team",periksaTim:"Team Scans",sentuhTitik:"Tap a point to see its score"}
+};
+let LANG=localStorage.getItem("siap_lang")||"id";
+function t(k){ return (I18N[LANG]&&I18N[LANG][k])||I18N.id[k]||k; }
+function setLang(l){ LANG=l==="en"?"en":"id"; localStorage.setItem("siap_lang",LANG); if(token) api("/api/auth/lang",{method:"POST",body:{lang:LANG}}).catch(()=>{}); route(); }
+const FINDING_EN={https:"HTTPS Connection",redirect:"HTTP to HTTPS Redirect",tls:"TLS Certificate",tlsold:"TLS Versions",tlscipher:"TLS Cipher",hsts:"Strict-Transport-Security (HSTS)",csp:"Content-Security-Policy (CSP)",clickjacking:"Clickjacking Protection",xcto:"X-Content-Type-Options",referrer:"Referrer-Policy",permissions:"Permissions-Policy",techleak:"Technology Version Leak",cookie:"Cookie Security",securitytxt:"security.txt File"};
+function fTitle(f){ return LANG==="en"?(FINDING_EN[f.id]||f.title):f.title; }
+function renderNav(){
+  const path=location.hash.replace("#","")||"/";
+  const item=(href,label)=>`<a href="#${href}" class="${path===href?"on":""}">${label}</a>`;
+  $("nav").innerHTML = me
+    ? item("/dasbor",t("dasbor"))+item("/periksa",t("pemeriksa"))+item("/jadwal",t("jadwal"))+item("/riwayat",t("riwayat"))+item("/program",t("program"))+item("/bantuan",t("bantuan"))+item("/akun",t("akun"))
+    : item("/",t("beranda"))+item("/harga",t("harga"))+item("/bantuan",t("bantuan"))+item("/status",t("status"))+item("/masuk",t("masuk"))+item("/daftar",t("daftar"));
+  const bn=$("bottomNav"); if(bn){ const items=me?[["/dasbor",t("dasbor")],["/periksa",t("pemeriksa")],["/jadwal",t("jadwal")],["/riwayat",t("riwayat")],["/akun",t("akun")]]:[["/",t("beranda")],["/harga",t("harga")],["/bantuan",t("bantuan")],["/masuk",t("masuk")]]; bn.innerHTML=items.map(([hr,l])=>`<a href="#${hr}" class="${path===hr?"on":""}">${l}</a>`).join(""); }
+}
+function needLogin(){ if(!me){ location.hash="#/masuk"; return true;} return false; }
+function closeBtn(href){ return `<button class="closeX" title="Tutup" onclick="location.hash='${href}'">×</button>`; }
+function errBox(id){ return `<p class="err" id="${id}"></p>`; }
+function setErr(id,msg){ const e=$(id); if(e) e.textContent=msg||""; }
+
+function viewLanding(){
+  app.innerHTML=`
+  <h1>Ketahui celah keamanan situsmu sebelum penyerang menemukannya.</h1>
+  <p class="sub">Pemeriksaan pasif, skor 0–100, dan laporan siap kirim untuk bug bounty yang sah.</p>
+  <div class="btnrow"><a class="btn" href="#/daftar">Mulai Gratis</a><a class="btn ghost" href="#/contoh">Lihat Contoh Laporan</a></div>
+  <div class="statstrip"><div class="st"><b>12</b>Pemeriksaan otomatis</div><div class="st"><b>0–100</b>Skor keamanan jelas</div><div class="st"><b>100%</b>Pasif &amp; non-intrusif</div><div class="st"><b>PDF</b>Laporan siap kirim</div></div>
+  <div class="hero-visual"><div class="browserbar"><i></i><i></i><i></i><span class="muted" style="font-size:12px;margin-left:6px">contoh hasil pemeriksaan</span></div>
+  <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:center"><div style="font-size:44px;font-weight:800;color:var(--warn)">55<span style="font-size:18px;color:var(--muted)">/100 · E</span></div>
+  <div style="flex:1;min-width:220px"><div style="margin:4px 0">${ic("check")} HTTPS aktif · ${ic("lock")} Sertifikat TLS valid</div><div style="margin:4px 0">${ic("x")} Pengalihan HTTP ke HTTPS belum ada</div><div style="margin:4px 0">${ic("alert")} Header CSP masih lemah</div><div class="muted" style="font-size:13px">Setiap temuan dilengkapi bukti teknis dan cara perbaikannya.</div></div></div></div>
+  <h2>Kenapa SIAP Aman</h2>
+  ${[["chart","Skor & Nilai Huruf","A sampai E, mudah dipahami siapa pun"],["search","Pelacakan Langkah","Setiap langkah pemeriksaan terlihat jelas"],["file","Laporan PDF & Word","Siap kirim ke program resmi"],["shield","Bukti Teknis","Setiap temuan disertai bukti aslinya"],["award","Info Lomba Otomatis","Program Indonesia terbaru, diperbarui harian"]].map(([n,t,s])=>`<div class="card"><b>${ic(n)} ${t}</b><div class="muted">${s}</div></div>`).join("")}
+  <h2>Cara kerja</h2>
+  <div class="card"><b>1. Masukkan alamat situs</b><div class="muted">Situs milikmu atau yang masuk ruang lingkup program resmi.</div></div>
+  <div class="card"><b>2. Pemeriksaan berjalan</b><div class="muted">HTTPS, sertifikat, header, cookie, dan security.txt diperiksa satu per satu.</div></div>
+  <div class="card"><b>3. Unduh laporan</b><div class="muted">PDF, Word, cetak, atau salin untuk dikirim ke program bug bounty.</div></div>`;
+}
+function viewContoh(){
+  app.innerHTML=`${closeBtn("/")}
+  <h2>Contoh Laporan</h2>
+  <div class="card"><div class="score"><div class="num">73</div><div><div class="grade">Nilai C — cukup, masih ada celah</div><div class="muted">https://contoh.go.id</div></div></div></div>
+  <div class="card">
+    <div class="row"><div class="t">Koneksi HTTPS</div><span class="st-lolos">${ic("check")} Lolos</span> <span class="muted">· HTTPS merespons dengan status 200.</span></div>
+    <div class="row"><div class="t">Pengalihan HTTP ke HTTPS</div><span class="st-gagal">${ic("x")} Gagal</span> <span class="muted">· tingkat <span class="sev-tinggi">tinggi</span></span><pre class="ev">GET http://contoh.go.id/ → 200 OK (tidak dialihkan)</pre></div>
+    <div class="row"><div class="t">Strict-Transport-Security (HSTS)</div><span class="st-gagal">${ic("x")} Gagal</span> <span class="muted">· tingkat <span class="sev-sedang">sedang</span></span></div>
+  </div>
+  <a class="btn" href="#/daftar">Buat Laporan untuk Situsmu</a>`;
+}
+function viewHarga(){
+  app.innerHTML=`<h2>Paket Harga</h2>
+  <div class="card"><b>GRATIS</b><div class="price">Rp0</div><p class="muted">✓ 10 pemeriksaan / bulan<br>✓ Skor & temuan lengkap<br>✓ Laporan TXT & salin</p><a class="btn ghost" href="#/daftar">Mulai Gratis</a></div>
+  <div class="card pro"><b>PRO</b><div class="price">Rp49rb<span style="font-size:16px">/bulan</span></div><p class="muted">✓ Pemeriksaan tanpa batas<br>✓ Laporan PDF & Word<br>✓ Tren skor & riwayat penuh<br>✓ Pemeriksaan terjadwal</p><a class="btn" href="#/daftar">Pilih Pro</a></div>
+  <p class="muted">Pembayaran Pro dibuka setelah masa awal; akun Gratis tetap gratis selamanya.</p>`;
+}
+
+function viewBantuan(){
+  app.innerHTML=`<h2>Pusat Bantuan</h2>
+  <div class="card"><h3 style="margin-top:0">Cara memeriksa situs</h3><p class="muted">Masuk, buka menu Pemeriksa, masukkan alamat situs milikmu atau yang masuk ruang lingkup program bug bounty resmi, centang pernyataan izin, lalu klik Periksa Sekarang. Radar menunjukkan prosesnya langkah demi langkah.</p></div>
+  <div class="card"><h3 style="margin-top:0">Arti skor</h3><p class="muted">90–100 (A) sangat aman · 80–89 (B) baik · 70–79 (C) cukup · di bawah 70 perlu perbaikan segera. Setiap temuan menunjukkan dampak dan cara memperbaikinya.</p></div>
+  <div class="card"><h3 style="margin-top:0">Mengunduh laporan</h3><p class="muted">Di halaman hasil gunakan Unduh PDF, Word, atau TXT. PDF cocok dilampirkan ke laporan bug bounty; Word cocok bila laporan perlu disunting dulu.</p></div>
+  <div class="card"><h3 style="margin-top:0">Keamanan akun</h3><p class="muted">Aktifkan verifikasi dua langkah (2FA) di menu Akun Saya. Jangan bagikan kata sandi atau kode 2FA kepada siapa pun, termasuk yang mengaku dari SIAP Aman.</p></div>
+  <div class="card"><h3 style="margin-top:0">Melaporkan celah situs pemerintah</h3><p class="muted">Bila situs tidak punya program bug bounty, kirim laporan ke kontak di berkas security.txt situs itu (alamat situs + /.well-known/security.txt) atau ke BSSN di bantuan70@bssn.go.id. Sertakan alamat halaman, jenis celah, langkah reproduksi, dan dampaknya.</p></div>
+  <div class="card"><h3 style="margin-top:0">Kontak</h3><p class="muted">Pertanyaan dan laporan gangguan melalui email dukungan pada halaman Kontak. Kami menanggapi pada hari kerja.</p></div>`;
+}
+
+async function viewJadwal(){
+  if(needLogin())return;
+  app.innerHTML=`<h2>${t("jadwalJudul")}</h2><div id="sch"><div class="skel" style="height:120px"></div></div>
+  <div class="card"><h3 style="margin-top:0">${t("tambahJadwal")}</h3><label>${t("alamatSitus")}</label><input type="text" id="schUrl" placeholder="situs.go.id"><label>${LANG==="en"?"Frequency":"Frekuensi"}</label><div class="themeopts"><button class="ghost" data-freq="harian">${LANG==="en"?"Daily":"Harian"}</button><button class="ghost on" data-freq="mingguan">${LANG==="en"?"Weekly":"Mingguan"}</button><button class="ghost" data-freq="bulanan">${LANG==="en"?"Monthly":"Bulanan"}</button></div>${errBox("schErr")}<button id="schSave" style="margin-top:10px">${t("simpanJadwal")}</button><p class="muted">${LANG==="en"?"You will be notified by email and dashboard if the score drops or new findings appear. Free plan: 1 schedule.":"Kamu diberi tahu lewat email dan dasbor bila skor turun atau ada temuan baru. Paket Gratis: 1 jadwal."}</p></div>`;
+  let freq="mingguan";
+  document.querySelectorAll("[data-freq]").forEach(b=>b.onclick=()=>{ freq=b.dataset.freq; document.querySelectorAll("[data-freq]").forEach(x=>x.classList.toggle("on",x===b)); });
+  const load=async()=>{
+    try{ const d=await api("/api/schedules");
+      $("sch").innerHTML=d.schedules.length?d.schedules.map(s=>`<div class="card"><div class="t">${esc(s.target)}</div><p class="muted">${esc(s.freq)} · ${s.active?(LANG==="en"?"active":"aktif"):(LANG==="en"?"paused":"jeda")} · ${LANG==="en"?"next":"berikutnya"}: ${new Date(s.nextRun).toLocaleString("id-ID")}${s.lastScore!==null&&s.lastScore!==undefined?" · "+(LANG==="en"?"last score":"skor terakhir")+": "+s.lastScore:""}</p><div class="btnrow"><button class="ghost" data-toggle="${s.id}" data-on="${s.active?0:1}">${s.active?(LANG==="en"?"Pause":"Jeda"):(LANG==="en"?"Resume":"Lanjutkan")}</button><button class="ghost" data-del="${s.id}" style="color:var(--bad);border-color:var(--bad)">${LANG==="en"?"Delete":"Hapus"}</button></div></div>`).join(""):`<div class="card"><p class="muted">${LANG==="en"?"No schedules yet. Add one below.":"Belum ada jadwal. Tambahkan di bawah."}</p></div>`;
+      document.querySelectorAll("[data-toggle]").forEach(b=>b.onclick=async()=>{ await api("/api/schedules/"+b.dataset.toggle,{method:"POST",body:{active:b.dataset.on==="1"}}); load(); });
+      document.querySelectorAll("[data-del]").forEach(b=>b.onclick=async()=>{ if(confirm(LANG==="en"?"Delete this schedule?":"Hapus jadwal ini?")){ await api("/api/schedules/"+b.dataset.del,{method:"DELETE"}); load(); } });
+    }catch(e){ $("sch").innerHTML=`<p class="err">${esc(e.message)}</p>`; }
+  };
+  load();
+  $("schSave").onclick=async()=>{ setErr("schErr",""); try{ await api("/api/schedules",{method:"POST",body:{target:$("schUrl").value,freq}}); $("schUrl").value=""; load(); }catch(e){ setErr("schErr",e.message); } };
+}
+async function viewTim(){
+  if(needLogin())return;
+  app.innerHTML=`<h2>${t("tim")}</h2><div id="teamBox"><div class="skel" style="height:140px"></div></div>`;
+  const load=async()=>{
+    try{
+      const d=await api("/api/team");
+      if(!d.team){ $("teamBox").innerHTML=`<div class="card"><p class="muted">${LANG==="en"?"You are not in a team yet. Create one to share scans with colleagues.":"Kamu belum tergabung dalam tim. Buat tim untuk berbagi pemeriksaan dengan rekan."}</p><label>${LANG==="en"?"Team name":"Nama tim"}</label><input type="text" id="teamName" placeholder="Tim Keamanan">${errBox("tErr")}<button id="btnTeam">${t("buatTim")}</button></div>`;
+        $("btnTeam").onclick=async()=>{ try{ await api("/api/team",{method:"POST",body:{name:$("teamName").value}}); load(); }catch(e){ setErr("tErr",e.message); } };
+        return;
+      }
+      const team=d.team; const myRole=(team.members.find(m=>m.userId===me.id)||{}).role;
+      const scans=await api("/api/team/scans").catch(()=>({scans:[]}));
+      $("teamBox").innerHTML=`<div class="card"><h3 style="margin-top:0">${esc(team.name)}</h3>
+      ${team.members.map(m=>`<div class="row"><div class="t">${esc(m.name)}${m.pending?" ("+(LANG==="en"?"invited":"diundang")+")":""}</div><span class="muted">${esc(m.email)} · ${esc(m.role)}</span>${myRole!=="anggota"&&m.role!=="pemilik"?` <button class="ghost" data-rm="${esc(m.email)}" style="width:auto;padding:6px 12px;color:var(--bad);border-color:var(--bad)">${LANG==="en"?"Remove":"Keluarkan"}</button>`:""}</div>`).join("")}
+      ${myRole!=="anggota"?`<label>${LANG==="en"?"Invite by email":"Undang lewat email"}</label><input type="email" id="invEmail" placeholder="rekan@email.com"><div class="themeopts"><button class="ghost on" data-role="anggota">${LANG==="en"?"Member":"Anggota"}</button><button class="ghost" data-role="admin">Admin</button></div>${errBox("tErr")}<button id="btnInv" style="margin-top:10px">${t("undang")}</button>`:""}
+      ${myRole!=="pemilik"?`<button class="ghost" id="btnLeave" style="margin-top:10px;color:var(--bad);border-color:var(--bad)">${LANG==="en"?"Leave team":"Keluar dari tim"}</button>`:""}
+      </div>
+      <div class="card recent"><h3 style="margin-top:0">${t("periksaTim")}</h3>${scans.scans.length?scans.scans.map(s=>`<a href="#/hasil?id=${s.id}"><span><b>${esc(s.host)}</b><br><span class="muted">${esc(s.by)} · ${new Date(s.scannedAt).toLocaleString("id-ID")}</span></span><span class="rs">${s.score} · ${esc(s.grade)}</span></a>`).join(""):`<p class="muted">${LANG==="en"?"No team scans yet.":"Belum ada pemeriksaan tim."}</p>`}</div>`;
+      let role="anggota";
+      document.querySelectorAll("[data-role]").forEach(b=>b.onclick=()=>{ role=b.dataset.role; document.querySelectorAll("[data-role]").forEach(x=>x.classList.toggle("on",x===b)); });
+      const bi=$("btnInv"); if(bi) bi.onclick=async()=>{ try{ await api("/api/team/invite",{method:"POST",body:{email:$("invEmail").value,role}}); load(); }catch(e){ setErr("tErr",e.message); } };
+      document.querySelectorAll("[data-rm]").forEach(b=>b.onclick=async()=>{ if(confirm(LANG==="en"?"Remove this member?":"Keluarkan anggota ini?")){ await api("/api/team/remove",{method:"POST",body:{email:b.dataset.rm}}); load(); } });
+      const bl=$("btnLeave"); if(bl) bl.onclick=async()=>{ if(confirm(LANG==="en"?"Leave this team?":"Keluar dari tim ini?")){ await api("/api/team/remove",{method:"POST",body:{email:me.email}}); load(); } };
+    }catch(e){ $("teamBox").innerHTML=`<p class="err">${esc(e.message)}</p>`; }
+  };
+  load();
+}
+async function viewStatus(){
+  app.innerHTML=`<h2>${t("status")}</h2><div id="stBox"><div class="skel" style="height:140px"></div></div>`;
+  try{
+    const d=await api("/api/status");
+    const row=(label,ok,note)=>`<div class="row"><div class="t">${label}</div><span class="${ok?"st-lolos":"st-peringatan"}">${ok?ic("check")+" "+(LANG==="en"?"Operational":"Beroperasi normal"):ic("alert")+" "+esc(note||"")}</span></div>`;
+    $("stBox").innerHTML=`<div class="card">${row(LANG==="en"?"Application":"Aplikasi",d.app==="ok")}${row(LANG==="en"?"Scanning":"Pemeriksaan",d.scan==="ok",d.scan)}${row("Email",d.email==="ok",d.email)}<p class="muted">${LANG==="en"?"Last checked":"Terakhir diperiksa"}: ${new Date(d.checkedAt).toLocaleString("id-ID")} · ${LANG==="en"?"Version":"Versi"} ${esc(d.version)}${d.lastScanOkAt?" · "+(LANG==="en"?"Last successful scan":"Pemeriksaan sukses terakhir")+": "+new Date(d.lastScanOkAt).toLocaleString("id-ID"):""}</p></div>`;
+  }catch(e){ $("stBox").innerHTML=`<p class="err">${esc(e.message)}</p>`; }
+}
+function viewLegal(kind){
+  const syarat=`<h2>Syarat Layanan</h2><div class="card"><p>1. Layanan ini hanya untuk situs milikmu atau yang masuk ruang lingkup program bug bounty resmi/izin tertulis.</p><p>2. Pemeriksaan bersifat pasif: hanya membaca respons publik situs.</p><p>3. Kamu bertanggung jawab atas laporan yang kamu kirim dan tindakanmu terhadap situs pihak lain.</p><p>4. Paket Pro dapat dibatalkan kapan saja; paket Gratis tetap gratis.</p><p>5. Kami dapat menghentikan akun yang menyalahgunakan layanan untuk menyerang situs tanpa izin.</p></div>`;
+  const privasi=`<h2>Kebijakan Privasi</h2><div class="card"><p>1. Kami menyimpan email, nama, dan riwayat pemeriksaanmu.</p><p>2. Kata sandi disimpan teracak (hash), tidak pernah sebagai tulisan biasa.</p><p>3. Data tidak dijual ke pihak lain.</p><p>4. Kamu bisa menghapus akun dan seluruh datamu kapan saja dari halaman Akun Saya.</p><p>5. Pengelolaan data pribadi mengikuti UU No. 27 Tahun 2022 tentang Pelindungan Data Pribadi (UU PDP). Kamu berhak mengakses, memperbaiki, mengunduh salinan (portabilitas), dan menghapus data pribadimu; unduhan data dan penghapusan akun tersedia di halaman Akun Saya.</p><p>6. Data disimpan selama akunmu aktif. Token sesi disimpan dalam bentuk hash dan berakhir dalam 30 hari. Cadangan data dibuat berkala hanya untuk pemulihan.</p><p>7. Bila terjadi insiden keamanan yang memengaruhi data pribadi, kami memberi tahu pengguna terdampak sesuai ketentuan UU PDP.</p></div>`;
+  const kontak=`<h2>Kontak</h2><div class="card"><p>Untuk pertanyaan layanan dan keamanan, hubungi kami melalui email pemilik platform SIAP Aman.</p><p>Untuk melaporkan celah situs pemerintah tanpa program, kirim ke kontak security.txt situs itu atau ke BSSN di <b>bantuan70@bssn.go.id</b>.</p></div>`;
+  app.innerHTML = kind==="syarat"?syarat:kind==="privasi"?privasi:kontak;
+}
+
+async function initGoogle(){
+  const box=$("googleBox"); if(!box) return;
+  try{
+    const cfg=await api("/api/config");
+    if(!cfg.googleClientId){ box.innerHTML=`<p class="muted">${t("atauEmail")}</p>`; return; }
+    box.innerHTML=`<div id="gBtn"></div><p class="muted" style="text-align:center">${t("atauEmail")}</p>`;
+    const s=document.createElement("script"); s.src="https://accounts.google.com/gsi/client"; s.async=true;
+    s.onload=()=>{ google.accounts.id.initialize({ client_id: cfg.googleClientId, callback: async (resp)=>{ try{ const d=await api("/api/auth/google",{method:"POST",body:{credential:resp.credential}}); token=d.token; localStorage.setItem("siap_token",token); me=d.user; if(me.lang) setLangSilent(me.lang); location.hash="#/dasbor"; }catch(e){ setErr("err",e.message); } } }); google.accounts.id.renderButton($("gBtn"),{ theme:"outline", size:"large", width:320, text:"signin_with" }); };
+    document.head.appendChild(s);
+  }catch{ box.innerHTML=""; }
+}
+function setLangSilent(l){ LANG=l==="en"?"en":"id"; localStorage.setItem("siap_lang",LANG); }
+function viewMasuk(){
+  app.innerHTML=`<div class="card" style="max-width:460px;margin:24px auto">
+  <h2 style="margin-top:0">${t("masukJudul")}</h2>
+  <div id="googleBox"></div>
+  <label>Email</label><input type="email" id="email" placeholder="nama@email.com">
+  <label>Kata sandi</label><input type="password" id="pw" placeholder="••••••••">
+  <p><a href="#/lupa" style="color:var(--ok)">Lupa kata sandi?</a></p>
+  ${errBox("err")}
+  <button id="go">Masuk</button>
+  <p class="muted">Belum punya akun? <a href="#/daftar" style="color:var(--ok)">Daftar</a></p></div>`;
+  initGoogle();
+  $("go").onclick=async()=>{ setErr("err",""); try{ let d=await api("/api/auth/login",{method:"POST",body:{email:$("email").value,password:$("pw").value}}); if(d.need2fa){ const code=prompt("Masukkan kode 2FA 6 digit dari aplikasi autentikator:"); if(!code) throw new Error("Kode 2FA diperlukan."); d=await api("/api/auth/login",{method:"POST",body:{email:$("email").value,password:$("pw").value,code}}); } token=d.token; localStorage.setItem("siap_token",token); me=d.user; location.hash="#/dasbor"; }catch(e){ setErr("err",e.message);} };
+}
+function viewDaftar(){
+  app.innerHTML=`<div class="card" style="max-width:460px;margin:24px auto">
+  <h2 style="margin-top:0">Buat akun baru</h2>
+  <label>Nama</label><input type="text" id="name" placeholder="Nama lengkap">
+  <label>Email</label><input type="email" id="email" placeholder="nama@email.com">
+  <label>Kata sandi</label><input type="password" id="pw" placeholder="Minimal 8 karakter">
+  <label>Ulangi kata sandi</label><input type="password" id="pw2" placeholder="••••••••">
+  ${errBox("err")}
+  <button id="go">Daftar</button>
+  <p class="muted">Sudah punya akun? <a href="#/masuk" style="color:var(--ok)">Masuk</a></p></div>`;
+  $("go").onclick=async()=>{ setErr("err",""); if($("pw").value!==$("pw2").value) return setErr("err","Kata sandi tidak sama."); try{ const d=await api("/api/auth/register",{method:"POST",body:{name:$("name").value,email:$("email").value,password:$("pw").value}}); token=d.token; localStorage.setItem("siap_token",token); me=d.user; location.hash="#/dasbor"; }catch(e){ setErr("err",e.message);} };
+}
+function viewLupa(){
+  app.innerHTML=`<div class="card" style="max-width:460px;margin:24px auto">
+  <h2 style="margin-top:0">Lupa kata sandi</h2>
+  <p class="muted">Masukkan email akunmu. Kami kirim tautan untuk membuat kata sandi baru.</p>
+  <label>Email</label><input type="email" id="email" placeholder="nama@email.com">
+  ${errBox("err")}<p class="okmsg" id="ok"></p>
+  <button id="go">Kirim tautan reset</button>
+  <div style="height:8px"></div><a class="btn ghost" href="#/masuk">Kembali ke Masuk</a></div>`;
+  $("go").onclick=async()=>{ setErr("err",""); try{ const d=await api("/api/auth/forgot",{method:"POST",body:{email:$("email").value}}); $("ok").textContent=d.message+" Periksa kotak masuk emailmu."; }catch(e){ setErr("err",e.message);} };
+}
+function viewReset(){
+  const q=new URLSearchParams(location.hash.split("?")[1]||"");
+  const tk=q.get("token")||"";
+  app.innerHTML=`<div class="card" style="max-width:460px;margin:24px auto">
+  <h2 style="margin-top:0">Buat kata sandi baru</h2>
+  <label>Kata sandi baru</label><input type="password" id="pw" placeholder="Minimal 8 karakter">
+  <label>Ulangi kata sandi baru</label><input type="password" id="pw2" placeholder="••••••••">
+  ${errBox("err")}
+  <button id="go">Simpan kata sandi baru</button>
+  <p class="muted">Setelah disimpan, kamu diarahkan ke halaman Masuk.</p></div>`;
+  $("go").onclick=async()=>{ setErr("err",""); if($("pw").value!==$("pw2").value) return setErr("err","Kata sandi tidak sama."); try{ await api("/api/auth/reset",{method:"POST",body:{token:tk,password:$("pw").value}}); location.hash="#/masuk"; }catch(e){ setErr("err",e.message);} };
+}
+function trendSvg(points){
+  if(!points||points.length<2) return `<p class="muted">Belum cukup data tren. Periksa situs yang sama beberapa kali untuk melihat tren skornya.</p>`;
+  const w=520,h=190,p=30;
+  const xs=points.map((_,i)=>p+i*(w-2*p)/(points.length-1));
+  const ys=points.map(pt=>h-p-(pt.score/100)*(h-2*p));
+  const line=points.map((_,i)=>`${i?"L":"M"}${xs[i].toFixed(1)},${ys[i].toFixed(1)}`).join(" ");
+  const area=line+` L${xs[xs.length-1].toFixed(1)},${h-p} L${xs[0].toFixed(1)},${h-p} Z`;
+  const grid=[0,50,100].map(v=>{ const y=h-p-(v/100)*(h-2*p); return `<line x1="${p}" y1="${y}" x2="${w-p}" y2="${y}" stroke="var(--line)" stroke-dasharray="3 4"/><text x="${p-6}" y="${y+4}" fill="var(--muted)" font-size="11" text-anchor="end">${v}</text>`; }).join("");
+  const id="tip"+Math.random().toString(36).slice(2,8);
+  return `<svg viewBox="0 0 ${w} ${h}" style="width:100%">${grid}<path d="${area}" fill="rgba(47,208,140,.14)"/><path d="${line}" fill="none" stroke="var(--ok)" stroke-width="3" stroke-linejoin="round"/>${points.map((pt,i)=>`<circle cx="${xs[i]}" cy="${ys[i]}" r="16" fill="transparent" style="cursor:pointer" onclick="document.getElementById('${id}').textContent='Skor ${pt.score} · ${pt.scannedAt?new Date(pt.scannedAt).toLocaleDateString("id-ID"):"pemeriksaan ke-${i+1}"}'"><title>Skor ${pt.score}</title></circle><circle cx="${xs[i]}" cy="${ys[i]}" r="5" fill="var(--ok)" pointer-events="none"/>`).join("")}</svg><p class="muted" id="${id}">Sentuh titik untuk melihat skornya · ${points[0].score} → ${points[points.length-1].score} (${points.length} pemeriksaan)</p>`;
+}
+function donutSvg(c){
+  const total=Math.max(1,c.tinggi+c.sedang+c.rendah+c.lolos);
+  const parts=[[c.tinggi,"#ff6b6b","Tinggi"],[c.sedang,"#ffb020","Sedang"],[c.rendah,"#90a4ae","Rendah"],[c.lolos,"#2fd08c","Lolos"]];
+  let a0=-90; const R=70,C=90;
+  const arcs=parts.map(([v,col])=>{ const a1=a0+360*v/total; const x0=C+R*Math.cos(a0*Math.PI/180),y0=C+R*Math.sin(a0*Math.PI/180),x1=C+R*Math.cos(a1*Math.PI/180),y1=C+R*Math.sin(a1*Math.PI/180); const large=(a1-a0)>180?1:0; const s=v?`<path d="M${C},${C} L${x0.toFixed(1)},${y0.toFixed(1)} A${R},${R} 0 ${large} 1 ${x1.toFixed(1)},${y1.toFixed(1)} Z" fill="${col}"/>`:""; a0=a1; return s; }).join("");
+  return `<div style="display:flex;gap:16px;align-items:center"><svg viewBox="0 0 180 180" style="width:150px;max-width:100%;height:auto;display:block">${arcs}<circle cx="${C}" cy="${C}" r="38" fill="var(--card)"/><text x="${C}" y="${C+6}" fill="var(--text)" font-size="20" font-weight="700" text-anchor="middle">${c.lolos+c.tinggi+c.sedang+c.rendah}</text></svg><div>${parts.map(([v,col,n])=>`<div style="margin:4px 0"><span style="display:inline-block;width:12px;height:12px;border-radius:3px;background:${col};margin-right:8px"></span>${n}: <b>${v}</b> <span class="muted">(${Math.round(v/total*100)}%)</span></div>`).join("")}</div></div>`;
+}
+async function viewDasbor(){
+  if(needLogin())return;
+  app.innerHTML=`<div class="dashhead"><div><h2 style="margin:0">Halo, ${esc(me.name)}</h2><p class="muted" style="margin:4px 0 0">${esc(me.email)} · Paket ${esc(me.plan)}</p></div><a class="btn" href="#/periksa">+ Periksa Situs</a></div><div id="dash"><div class="skel" style="height:110px;margin:16px 0 10px"></div><div class="skel" style="height:220px"></div></div>`;
+  try{
+    const [d,scans]=await Promise.all([api("/api/dashboard"),api("/api/scans")]);
+    const hosts=Object.keys(d.trend||{});
+    const total=scans.length;
+    const scoreColor=s=>s>=90?"var(--ok)":s>=70?"var(--warn)":"var(--bad)";
+    $("dash").innerHTML=`
+    <div class="kpis">
+      <div class="kpi"><div class="kl">Skor terakhir</div><div class="kv" style="color:${d.latest?scoreColor(d.latest.score):"var(--muted)"}">${d.latest?d.latest.score+" · "+esc(d.latest.grade):"—"}</div><div class="ks">${d.latest?esc(d.latest.host):"belum ada pemeriksaan"}</div></div>
+      <div class="kpi"><div class="kl">Temuan tingkat tinggi</div><div class="kv" style="color:${d.counts.tinggi?"var(--bad)":"var(--ok)"}">${d.latest?d.counts.tinggi:"—"}</div><div class="ks">${d.counts.tinggi?"perlu segera diperbaiki":"tidak ada yang mendesak"}</div></div>
+      <div class="kpi"><div class="kl">Pemeriksaan bulan ini</div><div class="kv">${d.used}${d.limit?` <span style="font-size:16px;color:var(--muted)">/ ${d.limit}</span>`:""}</div><div class="ks">${d.limit?"paket Gratis":"tanpa batas (Pro)"}</div>${d.limit?`<div class="usagebar"><div style="width:${Math.min(100,d.used/d.limit*100)}%"></div></div>`:""}</div>
+      <div class="kpi"><div class="kl">Total pemeriksaan</div><div class="kv">${total}</div><div class="ks">sejak bergabung</div></div>
+    </div>
+    <div id="notifBox"></div>
+    ${d.latest?`<div class="dashgrid">
+      <div class="card"><h3 style="margin-top:0">Tren skor ${esc(d.latest.host)}</h3>${trendSvg(d.trend[d.latest.host]||[])}</div>
+      <div class="card"><h3 style="margin-top:0">Temuan pemeriksaan terakhir</h3>${donutSvg(d.counts)}<p class="muted">${esc(d.latest.target)} · ${new Date(d.latest.scannedAt).toLocaleDateString("id-ID")}</p></div>
+    </div>
+    ${hosts.filter(hst=>hst!==d.latest.host).map(hst=>`<div class="card"><h3 style="margin-top:0">Tren skor ${esc(hst)}</h3>${trendSvg(d.trend[hst])}</div>`).join("")}
+    <div class="card recent"><h3 style="margin-top:0">Pemeriksaan terbaru</h3>
+      ${scans.slice(0,5).map(s=>`<a href="#/hasil?id=${s.id}"><span><b>${esc(s.host)}</b><br><span class="muted">${new Date(s.scannedAt).toLocaleString("id-ID")}</span></span><span class="rs" style="color:${scoreColor(s.score)}">${s.score} · ${esc(s.grade)}</span></a>`).join("")}
+      ${total>5?`<p class="muted"><a href="#/riwayat" style="color:var(--ok)">Lihat semua riwayat</a></p>`:""}
+    </div>`:`<div class="card"><h3 style="margin-top:0">Belum ada pemeriksaan</h3><p class="muted">Periksa situs pertamamu untuk melihat skor, tren, dan temuannya di sini.</p><a class="btn" href="#/periksa">Periksa Situs</a></div>`}`;
+    loadNotifs();
+  }catch(e){ $("dash").innerHTML=`<p class="err">${esc(e.message)}</p>`; }
+}
+async function loadNotifs(){
+  const box=$("notifBox"); if(!box) return;
+  try{ const d=await api("/api/notifications"); const unread=d.notifications.filter(n=>!n.read);
+    if(!d.notifications.length) return;
+    box.innerHTML=`<div class="card"><h3 style="margin-top:0">${t("notif")}${unread.length?` (${unread.length})`:""}</h3>${d.notifications.slice(0,5).map(n=>`<div class="row"><div class="t">${esc(n.title)}</div><span class="muted">${esc(n.body)} · ${new Date(n.at).toLocaleString("id-ID")}</span></div>`).join("")}${unread.length?`<button class="ghost" id="btnNotifRead">${LANG==="en"?"Mark all read":"Tandai sudah dibaca"}</button>`:""}</div>`;
+    const b=$("btnNotifRead"); if(b) b.onclick=async()=>{ await api("/api/notifications/read",{method:"POST"}); loadNotifs(); };
+  }catch{}
+}
+function viewPeriksa(){
+  if(needLogin())return;
+  app.innerHTML=`${closeBtn("/dasbor")}
+  <h2>Pemeriksa Keamanan</h2>
+  <div class="card">
+    <label>Alamat situs</label><input type="text" id="url" placeholder="contoh: situs.go.id">
+    <label class="check"><input type="checkbox" id="auth"> Saya menyatakan situs ini milik saya atau masuk ruang lingkup program bug bounty resmi.</label>
+    ${errBox("err")}
+    <button id="go">Periksa sekarang</button>
+    <p class="muted">Tombol × di kanan atas untuk menutup dan kembali ke Dasbor.</p>
+  </div>`;
+  $("go").onclick=async()=>{
+    setErr("err","");
+    if(!$("url").value.trim()) return setErr("err","Masukkan alamat situs dulu.");
+    if(!$("auth").checked) return setErr("err","Centang pernyataan izin dulu.");
+    try{
+      const d=await api("/api/scan/start",{method:"POST",body:{url:$("url").value,authorized:true}});
+      location.hash="#/melacak?job="+d.jobId+"&target="+encodeURIComponent($("url").value);
+    }catch(e){ setErr("err",e.message); }
+  };
+}
+function viewMelacak(){
+  if(needLogin())return;
+  const q=new URLSearchParams(location.hash.split("?")[1]||"");
+  const jobId=q.get("job"); const target=q.get("target")||"";
+  app.innerHTML=`${closeBtn("/dasbor")}
+  <h2>Sedang melacak ${esc(target)}</h2>
+  <div class="ringwrap">
+    <div class="ring"><svg width="190" height="190" viewBox="0 0 190 190"><circle cx="95" cy="95" r="82" fill="none" stroke="var(--line)" stroke-width="13"/><circle id="ringArc" cx="95" cy="95" r="82" fill="none" stroke="var(--ok)" stroke-width="13" stroke-linecap="round" stroke-dasharray="515" stroke-dashoffset="515"/></svg><div class="ringnum"><b id="ringPct">0%</b><span>selesai</span></div></div>
+    <div class="ringsteps"><p class="muted" id="pct">Menyiapkan…</p><ul class="steps" id="steps"></ul></div>
+  </div>
+  ${errBox("err")}
+  <button class="danger" id="cancel">Batalkan pemeriksaan</button>`;
+  const renderSteps=(d)=>{
+    $("ringArc").style.strokeDashoffset=String(515-(515*d.percent/100));
+    $("ringPct").textContent=d.percent+"%";
+    $("pct").textContent=d.stepLabel+"…";
+    $("steps").innerHTML=d.steps.map((s,i)=>`<li class="${i<d.stepIndex||d.status==="selesai"?"done":i===d.stepIndex?"now":""}"><span class="stic">${i<d.stepIndex||d.status==="selesai"?"✓":i===d.stepIndex?"●":""}</span>${esc(s)}</li>`).join("");
+  };
+  const poll=async()=>{
+    try{
+      const d=await api("/api/scan/job/"+jobId);
+      renderSteps(d);
+      if(d.status==="selesai"){ clearInterval(pollTimer); location.hash="#/hasil?id="+d.resultId; }
+      else if(d.status==="gagal"){ clearInterval(pollTimer); setErr("err","Pemeriksaan gagal: "+(d.error||"situs tidak merespons")); $("cancel").textContent="Kembali ke Dasbor"; $("cancel").onclick=()=>location.hash="#/dasbor"; }
+      else if(d.status==="dibatalkan"){ clearInterval(pollTimer); location.hash="#/dasbor"; }
+    }catch(e){ clearInterval(pollTimer); setErr("err",e.message); }
+  };
+  poll(); pollTimer=setInterval(poll,900);
+  $("cancel").onclick=async()=>{ await api("/api/scan/job/"+jobId+"/cancel",{method:"POST"}).catch(()=>{}); clearInterval(pollTimer); location.hash="#/dasbor"; };
+}
+function reportHtml(r){
+  const rows=r.findings.filter(f=>f.status==="gagal"||f.status==="peringatan").map(f=>`<h3>[${esc(f.severity.toUpperCase())}] ${esc(f.title)}</h3><p><b>Detail:</b> ${esc(f.detail)}</p><p><b>Bukti:</b> ${esc(f.evidence)}</p><p><b>Dampak:</b> ${esc(f.impact)}</p><p><b>Perbaikan:</b> ${esc(f.fix)}</p>`).join("");
+  return `<html><head><meta charset="utf-8"><title>Laporan SIAP Aman</title></head><body><h1>Laporan Temuan Keamanan Web — SIAP Aman</h1><p>Situs: ${esc(r.target)}<br>Tanggal: ${esc(r.scannedAt)}<br>Skor: ${r.score}/100 (nilai ${esc(r.grade)})</p>${rows}<p>Pemeriksaan dilakukan secara pasif/non-intrusif dalam ruang lingkup program bug bounty resmi.</p></body></html>`;
+}
+function download(name,content,type){
+  const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([content],{type})); a.download=name; a.click();
+}
+async function viewHasil(){
+  if(needLogin())return;
+  const q=new URLSearchParams(location.hash.split("?")[1]||"");
+  app.innerHTML=`<div class="skel" style="height:110px;margin-bottom:10px"></div><div class="skel" style="height:220px"></div>`;
+  try{
+    const r=await api("/api/scans/"+q.get("id"));
+    const label={lolos:t("lolos"),gagal:t("gagal"),peringatan:t("peringatan"),info:t("info")};
+    app.innerHTML=`<div class="print-head"><img src="/logo-wordmark.webp" alt="SIAP Aman"><div class="ph-meta">Laporan Pemeriksaan Keamanan Web<br>${esc(r.target)}<br>${new Date(r.scannedAt).toLocaleString("id-ID")}</div></div>${closeBtn("/dasbor")}
+    <h2>${t("hasil")}</h2>
+    <div class="card"><div class="score"><div class="num">${r.score}</div><div><div class="grade">Nilai ${esc(r.grade)} — ${r.score>=90?"aman":r.score>=70?"cukup, masih ada celah":"lemah"}</div><div class="muted">${esc(r.target)} · ${new Date(r.scannedAt).toLocaleString("id-ID")}</div>${r.cert?`<div class="muted">Sertifikat: ${esc(r.cert.issuer)}, berlaku sampai ${esc(r.cert.validTo)}</div>`:""}</div></div></div>
+    <div class="card"><h3 style="margin-top:0">${t("detail")}</h3>
+    ${r.findings.map(f=>`<div class="row"><div class="t">${esc(fTitle(f))}</div><span class="st-${f.status}">${statusIc(f.status)} ${label[f.status]}</span>${f.severity!=="-"?` <span class="muted">· ${t("tingkat")} <span class="sev-${f.severity}">${esc(f.severity)}</span></span>`:""}<div class="muted">${esc(f.detail)}</div>${f.evidence?`<details><summary>${t("bukti")}</summary><pre class="ev">${esc(f.evidence)}</pre></details>`:""}${f.owasp?`<div class="muted" style="font-size:12px;margin-top:4px">OWASP ${esc(f.owasp)}</div>`:""}${f.impact?`<details><summary>${t("dampak")}</summary><p class="muted">Dampak: ${esc(f.impact)}</p><p class="muted">Perbaikan: ${esc(f.fix)}</p></details>`:""}</div>`).join("")}
+    </div>
+    ${r.changes?`<div class="card"><h3 style="margin-top:0">${t("perubahan")}</h3><p class="muted">${t("skorTerakhir")}: ${r.changes.prevScore} → ${r.score} (${r.changes.scoreDelta>=0?"+":""}${r.changes.scoreDelta})</p>${r.changes.fixedFindings.map(x=>`<div style="color:var(--ok)">${ic("check")} <b>${t("diperbaiki")}</b> · ${esc(x)}</div>`).join("")}${r.changes.newFindings.map(x=>`<div style="color:var(--bad)">${ic("x")} <b>${t("baru")}</b> · ${esc(x)}</div>`).join("")}${!r.changes.fixedFindings.length&&!r.changes.newFindings.length?`<p class="muted">—</p>`:""}</div>`:""}
+    ${r.tls&&r.tls.probed?`<div class="card"><h3 style="margin-top:0">${t("detailTls")}</h3>${r.tls.versions.map(v=>`<div class="row"><div class="t">${esc(v.name)}</div><span class="${v.supported?(v.name==="TLS 1.0"||v.name==="TLS 1.1"?"st-gagal":"st-lolos"):"muted"}">${v.supported?ic("check")+" "+(LANG==="en"?"supported":"didukung"):"—"}</span></div>`).join("")}${r.tls.cipher?`<div class="row"><div class="t">Cipher</div><span class="muted">${esc(r.tls.cipher.name)} · ${esc(r.tls.cipher.version)}</span></div>`:""}${r.tls.chain?`<div class="row"><div class="t">${LANG==="en"?"Certificate chain":"Rantai sertifikat"}</div><span class="muted">${r.tls.chain} ${LANG==="en"?"certificates":"sertifikat"}</span></div>`:""}${r.cert?`<div class="row"><div class="t">${LANG==="en"?"Expires":"Kedaluwarsa"}</div><span class="${r.cert.daysLeft<=60?"st-peringatan":"muted"}">${esc(r.cert.validTo)} (${r.cert.daysLeft} ${LANG==="en"?"days left":"hari lagi"})</span></div>`:""}</div>`:""}
+    <div class="card noprint"><h3 style="margin-top:0">Unduh laporan</h3>
+      <div class="btnrow"><button id="pdf">${ic("download")} Unduh PDF</button><button id="word" class="ghost">${ic("download")} Unduh Word</button></div>
+      <div class="btnrow"><button id="print" class="ghost">Cetak</button><button id="copy" class="ghost">Salin laporan</button></div>
+      <div class="btnrow"><button id="txt" class="ghost">Unduh .txt</button><button id="again" class="ghost">Periksa situs lain</button></div>
+    </div>`;
+    $("pdf").onclick=()=>window.print();
+    $("print").onclick=()=>window.print();
+    $("word").onclick=()=>download("laporan-siap-aman.doc",reportHtml(r),"application/msword");
+    $("txt").onclick=()=>download("laporan-siap-aman.txt",r.report,"text/plain");
+    $("copy").onclick=async()=>{ await navigator.clipboard.writeText(r.report); $("copy").textContent="Tersalin"; setTimeout(()=>$("copy").textContent="Salin laporan",1500); };
+    $("again").onclick=()=>location.hash="#/periksa";
+  }catch(e){ app.innerHTML=`<p class="err">${esc(e.message)}</p>`; }
+}
+async function viewRiwayat(){
+  if(needLogin())return;
+  app.innerHTML=`<h2>Riwayat Pemeriksaan</h2><div id="list"><p class="muted">Memuat…</p></div>`;
+  try{
+    const list=await api("/api/scans");
+    if(!list.length){ $("list").innerHTML=`<div class="card"><b>Belum ada pemeriksaan</b><p class="muted">Riwayatmu masih kosong. Periksa situs pertamamu sekarang.</p><a class="btn" href="#/periksa">Periksa Situs</a></div>`; return; }
+    $("list").innerHTML=list.map(s=>`<div class="card"><div class="t">${esc(s.target)}</div><div class="muted">Skor ${s.score}/100 (nilai ${esc(s.grade)}) · ${new Date(s.scannedAt).toLocaleString("id-ID")}</div><div class="btnrow"><a class="btn ghost" href="#/hasil?id=${s.id}">Buka hasil</a><button class="danger" data-del="${s.id}">Hapus</button></div></div>`).join("");
+    document.querySelectorAll("[data-del]").forEach(b=>b.onclick=async()=>{ await api("/api/scans/"+b.dataset.del,{method:"DELETE"}); viewRiwayat(); });
+  }catch(e){ $("list").innerHTML=`<p class="err">${esc(e.message)}</p>`; }
+}
+async function viewProgram(){
+  app.innerHTML=`<h2>Info Lomba & Program Indonesia</h2><div id="prog"><p class="muted">Memuat…</p></div>
+  <div class="card"><h3 style="margin-top:0">Situs tanpa program</h3><p class="muted">Kirim laporan ke kontak di berkas security.txt situs (alamat: namasitus/.well-known/security.txt) atau ke BSSN di <b>bantuan70@bssn.go.id</b>. Isi laporan: URL, jenis celah, langkah reproduksi, dampak. Jangan mengambil data lebih dari yang perlu, jangan mengubah atau menghapus apa pun, dan rahasiakan temuan sampai celahnya diperbaiki.</p></div>`;
+  const render=(d)=>{
+    $("prog").innerHTML=`<p class="muted">${d.updatedAt?"Terakhir diperbarui otomatis: "+new Date(d.updatedAt).toLocaleString("id-ID"):"Pembaruan otomatis belum berjalan."}</p>`+
+    d.groups.map(g=>`<h3>${esc(g.group)}</h3>`+g.items.map(p=>`<div class="card"><div class="t">${esc(p.name)}</div><div class="muted">${esc(p.detail)}</div><a href="${esc(p.url)}" target="_blank" rel="noopener" style="color:var(--ok)">Info resmi</a></div>`).join("")).join("")+
+    `<button class="ghost" id="refresh">Perbarui info sekarang</button>`;
+    $("refresh").onclick=async()=>{ $("refresh").disabled=true; $("refresh").textContent="Memperbarui…"; render(await api("/api/programs/refresh",{method:"POST"})); };
+  };
+  try{ render(await api("/api/programs")); }catch(e){ $("prog").innerHTML=`<p class="err">${esc(e.message)}</p>`; }
+}
+
+
+async function renderApiKey(){
+  const box=$("apiKeyBox"); if(!box) return;
+  try{ me=(await api("/api/auth/me")).user; }catch{ return; }
+  if(me.hasApiKey){ box.innerHTML=`<p class="okmsg">${ic("check")} ${LANG==="en"?"API key active":"Kunci API aktif"} (••••${esc(me.apiKeyLast4||"")})</p><div class="btnrow"><button id="btnKeyNew" class="ghost">${t("buatKunci")}</button><button id="btnKeyDel" class="ghost" style="color:var(--bad);border-color:var(--bad)">${t("hapusKunci")}</button></div><div id="keyOut"></div>`; }
+  else { box.innerHTML=`<button id="btnKeyNew">${t("buatKunci")}</button><div id="keyOut"></div>`; }
+  const bn=$("btnKeyNew"); if(bn) bn.onclick=async()=>{ try{ const r=await api("/api/auth/apikey",{method:"POST"}); $("keyOut").innerHTML=`<p class="muted">${LANG==="en"?"Save this key now, it will not be shown again:":"Simpan kunci ini sekarang, tidak ditampilkan lagi:"}</p><p><code style="word-break:break-all">${esc(r.apiKey)}</code></p><button class="ghost" id="btnKeyCopy">${t("salinKunci")}</button>`; $("btnKeyCopy").onclick=async()=>{ await navigator.clipboard.writeText(r.apiKey); $("btnKeyCopy").textContent="✓"; }; }catch(e){ alert(e.message); } };
+  const bd=$("btnKeyDel"); if(bd) bd.onclick=async()=>{ if(confirm(LANG==="en"?"Delete API key?":"Hapus kunci API?")){ await api("/api/auth/apikey",{method:"DELETE"}); renderApiKey(); } };
+}
+async function renderOwner(){
+  const box=$("ownerBox"); if(!box) return;
+  try{ me=(await api("/api/auth/me")).user; }catch{ return; }
+  if(!me.isOwner) return;
+  try{ const d=await api("/api/admin/errors");
+    box.innerHTML=`<div class="card"><h3 style="margin-top:0">${LANG==="en"?"Owner: recent errors":"Pemilik: kesalahan terakhir"}</h3>${d.errors.length?d.errors.slice(0,10).map(e=>`<div class="row"><div class="t">${esc(e.path)}</div><span class="muted">${new Date(e.at).toLocaleString("id-ID")} · ${esc(e.message)}</span></div>`).join(""):`<p class="muted">${LANG==="en"?"No errors recorded.":"Tidak ada kesalahan tercatat."}</p>`}</div>`;
+  }catch{}
+}
+async function renderTwoFA(){
+  const box=$("twofaBox"); if(!box) return;
+  try{ me=(await api("/api/auth/me")).user; }catch{ return; }
+  if(me.twofa){ box.innerHTML=`<p class="okmsg">2FA aktif.</p><label>Kode 2FA untuk menonaktifkan</label><input type="text" id="tfaOff" inputmode="numeric" placeholder="6 digit"><button id="btnTfaOff" class="ghost">Nonaktifkan 2FA</button>`;
+    $("btnTfaOff").onclick=async()=>{ try{ await api("/api/auth/2fa/disable",{method:"POST",body:{code:$("tfaOff").value}}); renderTwoFA(); }catch(e){ alert(e.message);} };
+  } else { box.innerHTML=`<button id="btnTfaOn">Aktifkan 2FA</button><div id="tfaSetup"></div>`;
+    $("btnTfaOn").onclick=async()=>{ try{ const r=await api("/api/auth/2fa/setup",{method:"POST"}); $("tfaSetup").innerHTML=`<p class="muted">Tambahkan kunci rahasia ini ke aplikasi autentikator, lalu masukkan kode 6 digitnya:</p><p><code style="word-break:break-all">${esc(r.secret)}</code></p><label>Kode 6 digit</label><input type="text" id="tfaCode" inputmode="numeric"><button id="btnTfaVerify">Verifikasi &amp; Aktifkan</button>`;
+      $("btnTfaVerify").onclick=async()=>{ try{ await api("/api/auth/2fa/enable",{method:"POST",body:{code:$("tfaCode").value}}); renderTwoFA(); }catch(e){ alert(e.message);} };
+    }catch(e){ alert(e.message);} };
+  }
+}
+function viewAkun(){
+  if(needLogin())return;
+  app.innerHTML=`<h2>Akun Saya</h2>
+  <div class="card"><div class="t">${esc(me.name)}</div><div class="muted">${esc(me.email)} · Paket ${esc(me.plan)}</div></div>
+  <div class="card"><h3 style="margin-top:0">Ubah nama</h3><input type="text" id="name" value="${esc(me.name)}">${errBox("e1")}<button id="saveName">Simpan nama</button></div>
+  <div class="card"><h3 style="margin-top:0">Ganti kata sandi</h3><label>Kata sandi lama</label><input type="password" id="old"><label>Kata sandi baru</label><input type="password" id="new">${errBox("e2")}<p class="okmsg" id="ok2"></p><button id="savePw">Ganti kata sandi</button></div>
+  <div class="card"><h3 style="margin-top:0">${t("bahasa")}</h3><div class="themeopts"><button class="ghost" data-langopt="id">Bahasa Indonesia</button><button class="ghost" data-langopt="en">English</button></div></div>
+  <div class="card"><h3 style="margin-top:0">${t("kunciApi")}</h3><p class="muted">${LANG==="en"?"Use the API to scan sites from your own system: POST /api/v1/scan with header X-API-Key.":"Pakai API untuk memeriksa situs dari sistemmu: POST /api/v1/scan dengan header X-API-Key."}</p><div id="apiKeyBox"></div></div>
+  <div class="card"><h3 style="margin-top:0">${t("tim")}</h3><p class="muted">${LANG==="en"?"Share scans with your team and manage member roles.":"Berbagi pemeriksaan dengan tim dan atur peran anggota."}</p><a class="btn ghost" href="#/tim">${t("tim")}</a></div>
+  <div id="ownerBox"></div>
+  <div class="card"><h3 style="margin-top:0">Tema tampilan</h3><p class="muted">Bawaan mengikuti tema perangkatmu. Pilihan tersimpan untuk kunjungan berikutnya.</p><div class="themeopts"><button class="ghost" data-themeopt="light">Terang</button><button class="ghost" data-themeopt="dark">Gelap</button><button class="ghost" data-themeopt="system">Ikuti perangkat</button></div></div>
+  <div class="card"><h3 style="margin-top:0">Verifikasi dua langkah (2FA)</h3><p class="muted">Lapisan keamanan tambahan: setelah kata sandi, masukkan kode 6 digit dari aplikasi autentikator (mis. Google Authenticator).</p><div id="twofaBox"></div></div>
+  <div class="card"><h3 style="margin-top:0">Data saya</h3><p class="muted">Unduh salinan data akun dan riwayat pemeriksaanmu (hak portabilitas data menurut UU PDP).</p><button id="btnExport" class="ghost">Unduh Data Saya (JSON)</button></div>
+  <div class="card"><h3 style="margin-top:0">Paket</h3><p class="muted">Paketmu: <b>${esc(me.plan)}</b>. Paket Pro membuka pemeriksaan tanpa batas dan laporan PDF & Word.</p><a class="btn ghost" href="#/harga">Lihat paket</a></div>
+  <button class="danger" onclick="document.getElementById('logoutModal').classList.add('open')">Keluar</button>
+  <div style="height:10px"></div>
+  <button class="ghost" id="del" style="color:var(--bad);border-color:var(--bad)">Hapus akun</button>`;
+  document.querySelectorAll("[data-themeopt]").forEach(b=>b.onclick=()=>setTheme(b.dataset.themeopt)); applyTheme();
+  document.querySelectorAll("[data-langopt]").forEach(b=>{ b.classList.toggle("on",b.dataset.langopt===LANG); b.onclick=()=>setLang(b.dataset.langopt); });
+  renderApiKey(); renderOwner();
+  renderTwoFA();
+  $("btnExport").onclick=async()=>{ try{ const d=await api("/api/auth/export"); download("siap-aman-data-saya.json",JSON.stringify(d,null,2),"application/json"); }catch(e){ alert(e.message);} };
+  $("saveName").onclick=async()=>{ try{ const d=await api("/api/auth/profile",{method:"POST",body:{name:$("name").value}}); me=d.user; viewAkun(); }catch(e){ setErr("e1",e.message);} };
+  $("savePw").onclick=async()=>{ setErr("e2",""); try{ await api("/api/auth/change-password",{method:"POST",body:{oldPassword:$("old").value,newPassword:$("new").value}}); $("ok2").textContent="Kata sandi berhasil diganti."; }catch(e){ setErr("e2",e.message);} };
+  $("del").onclick=async()=>{ if(!confirm("Hapus akun dan semua datamu? Tindakan ini tidak bisa dibatalkan."))return; await api("/api/auth/delete-account",{method:"POST"}); token=""; localStorage.removeItem("siap_token"); me=null; location.hash="#/"; };
+}
+$("logoutNo").onclick=()=>$("logoutModal").classList.remove("open");
+$("logoutYes").onclick=async()=>{ await api("/api/auth/logout",{method:"POST"}).catch(()=>{}); token=""; localStorage.removeItem("siap_token"); me=null; $("logoutModal").classList.remove("open"); location.hash="#/"; };
+
+async function route(){
+  clearInterval(pollTimer);
+  if(token&&!me){ try{ me=(await api("/api/auth/me")).user; }catch{ token=""; localStorage.removeItem("siap_token"); } }
+  renderNav();
+  const raw=location.hash.replace("#","")||"/";
+  const path=raw.split("?")[0];
+  if(path==="/") return me?viewDasbor():viewLanding();
+  if(path==="/contoh") return viewContoh();
+  if(path==="/harga") return viewHarga();
+  if(path==="/syarat") return viewLegal("syarat");
+  if(path==="/privasi") return viewLegal("privasi");
+  if(path==="/kontak") return viewLegal("kontak");
+  if(path==="/bantuan") return viewBantuan();
+  if(path==="/masuk") return viewMasuk();
+  if(path==="/daftar") return viewDaftar();
+  if(path==="/lupa") return viewLupa();
+  if(path==="/reset") return viewReset();
+  if(path==="/dasbor") return viewDasbor();
+  if(path==="/periksa") return viewPeriksa();
+  if(path==="/melacak") return viewMelacak();
+  if(path==="/hasil") return viewHasil();
+  if(path==="/riwayat") return viewRiwayat();
+  if(path==="/program") return viewProgram();
+  if(path==="/akun") return viewAkun();
+  if(path==="/jadwal") return viewJadwal();
+  if(path==="/tim") return viewTim();
+  if(path==="/status") return viewStatus();
+  app.innerHTML=`<p class="err">Halaman tidak ditemukan.</p>`;
+}
+
+// ---------- Tema (mengikuti perangkat, ikon kecil, pilihan di Akun) ----------
+const SUN='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>';
+const MOON='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8z"/></svg>';
+function themePref(){ return localStorage.getItem("siap_theme")||"system"; }
+function applyTheme(){
+  const pref=themePref();
+  const dark = pref==="dark" || (pref==="system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+  document.documentElement.dataset.theme = dark?"dark":"light";
+  document.documentElement.dataset.themePref=pref;
+  const logo=$("brandLogo"); if(logo) logo.src = dark?"logo-wordmark-putih.webp":"logo-wordmark.webp";
+  const btn=$("themeBtn"); if(btn) btn.innerHTML = dark?SUN:MOON;
+  const meta=document.querySelector('meta[name="theme-color"]'); if(meta) meta.setAttribute("content", dark?"#121614":"#f7f9f8");
+  document.querySelectorAll("[data-themeopt]").forEach(b=>b.classList.toggle("on", b.dataset.themeopt===pref));
+}
+function setTheme(pref){ localStorage.setItem("siap_theme",pref); applyTheme(); }
+$("themeBtn").onclick=()=>{ const dark=document.documentElement.dataset.theme==="dark"; setTheme(dark?"light":"dark"); };
+window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change",()=>{ if(themePref()==="system") applyTheme(); });
+applyTheme();
+window.addEventListener("hashchange",route);
+route();
+</script>
+</body>
+</html>
