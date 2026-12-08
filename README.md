@@ -79,3 +79,8 @@ Periksa hanya situs milikmu sendiri atau yang masuk ruang lingkup program bug bo
 - Masuk dengan Google (atur env GOOGLE_CLIENT_ID dari Google Cloud Console, gratis) dan akun tim berperan.
 - Kunci API: POST /api/v1/scan dengan header X-API-Key.
 - Bahasa Indonesia & English. Halaman status di #/status. Kesalahan aplikasi tercatat untuk pemilik (env OWNER_EMAIL; bila kosong, pengguna pertama adalah pemilik).
+
+
+## Penyimpanan data
+
+Database tersimpan di folder `DATA_DIR` (bawaan: folder aplikasi). Di hosting, arahkan `DATA_DIR` ke volume persisten (mis. `/data`) agar data tidak hilang saat aplikasi diperbarui. Berkas `docker-compose.yml` bawaan sudah menyiapkan volume `siap-data` di `/data`.
