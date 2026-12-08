@@ -68,8 +68,9 @@ async function sendVerifyEmail(user, req, kind, newEmail){
   user.lastVerifySentAt = nowIso(); saveDb();
   const link = baseUrl(req) + "/#/verifikasi?token=" + token;
   const to = kind==="change-email" ? newEmail : user.email;
-  const subject = kind==="change-email" ? "Konfirmasi email baru SIAP Aman" : "Konfirmasi email SIAP Aman";
-  const text = "Halo " + user.name + ",\n\nKlik tautan berikut untuk mengonfirmasi alamat email ini (berlaku 24 jam):\n" + link + "\n\nAbaikan email ini bila kamu tidak memintanya.\n\nSIAP Aman — Sistem Informasi Akbar Platform";
+  const en = user.lang === "en";
+  const subject = en ? (kind==="change-email" ? "Confirm your new SIAP Aman email" : "Confirm your SIAP Aman email") : (kind==="change-email" ? "Konfirmasi email baru SIAP Aman" : "Konfirmasi email SIAP Aman");
+  const text = en ? "Hello " + user.name + ",\n\nClick the following link to confirm this email address (valid 24 hours):\n" + link + "\n\nIgnore this email if you did not request it.\n\nSIAP Aman — Sistem Informasi Akbar Platform" : "Halo " + user.name + ",\n\nKlik tautan berikut untuk mengonfirmasi alamat email ini (berlaku 24 jam):\n" + link + "\n\nAbaikan email ini bila kamu tidak memintanya.\n\nSIAP Aman — Sistem Informasi Akbar Platform";
   const ok = await sendEmail(to, subject, text);
   if(!ok) console.log("[SIAP Aman] Tautan konfirmasi untuk " + to + ": " + link);
   return ok;
@@ -80,7 +81,7 @@ function noteNewDevice(user, req){
   const isNew = user.knownDevices.length>0 && !user.knownDevices.includes(key);
   if(!user.knownDevices.includes(key)) user.knownDevices.push(key);
   saveDb();
-  if(isNew) sendEmail(user.email, "Masuk dari perangkat baru — SIAP Aman", "Halo " + user.name + ",\n\nAkun SIAP Aman kamu baru saja dimasuki dari perangkat baru (" + deviceLabel(req.headers["user-agent"]) + ") pada " + new Date().toLocaleString("id-ID") + ".\n\nBila ini bukan kamu, segera ganti kata sandi dan keluarkan semua perangkat dari halaman Akun Saya.\n\nSIAP Aman — Sistem Informasi Akbar Platform");
+  if(isNew) sendEmail(user.email, user.lang === "en" ? "New device sign-in — SIAP Aman" : "Masuk dari perangkat baru — SIAP Aman", user.lang === "en" ? "Hello " + user.name + ",\n\nYour SIAP Aman account was just signed in from a new device (" + deviceLabel(req.headers["user-agent"]) + ") on " + new Date().toLocaleString("en-GB") + ".\n\nIf this was not you, change your password and sign out all devices from the My Account page.\n\nSIAP Aman — Sistem Informasi Akbar Platform" : "Halo " + user.name + ",\n\nAkun SIAP Aman kamu baru saja dimasuki dari perangkat baru (" + deviceLabel(req.headers["user-agent"]) + ") pada " + new Date().toLocaleString("id-ID") + ".\n\nBila ini bukan kamu, segera ganti kata sandi dan keluarkan semua perangkat dari halaman Akun Saya.\n\nSIAP Aman — Sistem Informasi Akbar Platform");
 }
 function userFromReq(req) {
   const m = /^Bearer\s+(.+)$/.exec(req.headers.authorization || "");
@@ -116,7 +117,7 @@ function isOwner(u){ const oe=(process.env.OWNER_EMAIL||"").toLowerCase(); retur
 function planOf(u) { return isOwner(u) ? "pro" : u.plan; }
 function publicUser(u) { return { id: u.id, name: u.name, email: u.email, plan: planOf(u), createdAt: u.createdAt, twofa: !!u.twofaSecret, lang: u.lang||"id", hasApiKey: !!u.apiKeyHash, isOwner: isOwner(u), emailVerified: u.emailVerified !== false }; }
 function logError(pathname, message){ try{ db.errors.unshift({ id: uid(), at: nowIso(), path: pathname||"", message: String(message||"").slice(0,300) }); db.errors=db.errors.slice(0,100); saveDb(); }catch{} }
-function notify(userId, title, body){ db.notifications.unshift({ id: uid(), userId, title, body, at: nowIso(), read: false }); db.notifications=db.notifications.slice(0,500); saveDb(); }
+function notify(userId, title, body, titleEn, bodyEn){ db.notifications.unshift({ id: uid(), userId, title, body, titleEn: titleEn || "", bodyEn: bodyEn || "", at: nowIso(), read: false }); db.notifications=db.notifications.slice(0,500); saveDb(); }
 function senderAddr(){ const f = process.env.EMAIL_FROM || ""; const m = /<([^>]+)>/.exec(f); return m ? m[1] : f; }
 function sendEmail(to, subject, text){
   const brevoKey = process.env.BREVO_API_KEY;
@@ -137,9 +138,9 @@ function sendEmail(to, subject, text){
 }
 
 // ---------- Email reset (Brevo/Resend gratis bila kuncinya diatur) ----------
-function sendResetEmail(email, link) {
+function sendResetEmail(email, link, lang) {
   const text = "Halo,\n\nKlik tautan berikut untuk membuat kata sandi baru (berlaku 1 jam):\n" + link + "\n\nAbaikan email ini bila kamu tidak memintanya.\n\nSIAP Aman — Sistem Informasi Akbar Platform";
-  return sendEmail(email, "Atur ulang kata sandi SIAP Aman", text).then((ok) => { if (!ok) console.log("[SIAP Aman] Tautan reset untuk " + email + ": " + link); return ok; });
+  return sendEmail(email, lang === "en" ? "Reset your SIAP Aman password" : "Atur ulang kata sandi SIAP Aman", lang === "en" ? "Hello,\n\nClick the following link to create a new password (valid 1 hour):\n" + link + "\n\nIgnore this email if you did not request it.\n\nSIAP Aman — Sistem Informasi Akbar Platform" : text).then((ok) => { if (!ok) console.log("[SIAP Aman] Tautan reset untuk " + email + ": " + link); return ok; });
 }
 
 // ---------- Pemeriksaan situs (pasif) ----------
@@ -191,7 +192,7 @@ function certInfo(hostname) {
   });
 }
 const OWASP = { https: "A02:2021 — Cryptographic Failures", redirect: "A02:2021 — Cryptographic Failures", tls: "A02:2021 — Cryptographic Failures", tlsold: "A02:2021 — Cryptographic Failures", tlscipher: "A02:2021 — Cryptographic Failures", hsts: "A05:2021 — Security Misconfiguration", csp: "A03:2021 — Injection", clickjacking: "A05:2021 — Security Misconfiguration", xcto: "A05:2021 — Security Misconfiguration", referrer: "A05:2021 — Security Misconfiguration", permissions: "A05:2021 — Security Misconfiguration", techleak: "A05:2021 — Security Misconfiguration", cookie: "A07:2021 — Identification and Authentication Failures", securitytxt: "A05:2021 — Security Misconfiguration" };
-const finding = (id, title, status, severity, detail, impact, fix, evidence) => ({ id, title, status, severity, detail, impact, fix, evidence: evidence || "", owasp: OWASP[id] || "" });
+const finding = (id, title, status, severity, detail, impact, fix, evidence, en) => ({ id, title, status, severity, detail, impact, fix, evidence: evidence || "", owasp: OWASP[id] || "", titleEn: (en && en.title) || "", detailEn: (en && en.detail) || "", impactEn: (en && en.impact) || "", fixEn: (en && en.fix) || "", evidenceEn: (en && en.evidence) || "" });
 
 function tlsProbe(hostname, version) {
   return new Promise((resolve) => {
@@ -230,33 +231,33 @@ async function runScan(job) {
   setStep(0, "Koneksi HTTPS");
   const httpsRes = await requestRaw("https://" + host + (u.pathname || "/"));
   if (cancelled()) return;
-  if (httpsRes.error) findings.push(finding("https", "Koneksi HTTPS", "gagal", "tinggi", "HTTPS tidak bisa diakses: " + httpsRes.error, "Pengunjung tidak mendapat koneksi terenkripsi.", "Aktifkan HTTPS dengan sertifikat TLS yang valid.", "GET https://" + host + "/\n→ " + httpsRes.error));
-  else findings.push(finding("https", "Koneksi HTTPS", "lolos", "-", "HTTPS merespons dengan status " + httpsRes.status + ".", "", "", "GET https://" + host + "/\n→ " + httpsRes.status));
+  if (httpsRes.error) findings.push(finding("https", "Koneksi HTTPS", "gagal", "tinggi", "HTTPS tidak bisa diakses: " + httpsRes.error, "Pengunjung tidak mendapat koneksi terenkripsi.", "Aktifkan HTTPS dengan sertifikat TLS yang valid.", "GET https://" + host + "/\n→ " + httpsRes.error, { title: "HTTPS Connection", detail: "HTTPS is unreachable: " + httpsRes.error, impact: "Visitors do not get an encrypted connection.", fix: "Enable HTTPS with a valid TLS certificate." }));
+  else findings.push(finding("https", "Koneksi HTTPS", "lolos", "-", "HTTPS merespons dengan status " + httpsRes.status + ".", "", "", "GET https://" + host + "/\n→ " + httpsRes.status, { title: "HTTPS Connection", detail: "HTTPS responded with status " + httpsRes.status + "." }));
 
   setStep(1, "Pengalihan HTTP ke HTTPS");
   const httpRes = await requestRaw("http://" + host + "/");
   if (cancelled()) return;
   const httpFinal = httpRes.finalUrl || "";
   const chainText = (httpRes.chain || []).map((c) => c.url + " → " + c.status).join("\n");
-  if (!httpRes.error && httpFinal.startsWith("https://")) findings.push(finding("redirect", "Pengalihan HTTP ke HTTPS", "lolos", "-", "HTTP otomatis dialihkan ke HTTPS.", "", "", chainText));
-  else findings.push(finding("redirect", "Pengalihan HTTP ke HTTPS", "gagal", "tinggi", "HTTP tidak dialihkan ke HTTPS" + (httpRes.error ? " (" + httpRes.error + ")" : " (berhenti di " + httpFinal + ")") + ".", "Data pengunjung bisa disadap atau diubah di tengah jalan (man-in-the-middle).", "Atur server agar semua permintaan HTTP dialihkan permanen (301) ke HTTPS.", chainText || ("GET http://" + host + "/\n→ " + (httpRes.error || httpRes.status))));
+  if (!httpRes.error && httpFinal.startsWith("https://")) findings.push(finding("redirect", "Pengalihan HTTP ke HTTPS", "lolos", "-", "HTTP otomatis dialihkan ke HTTPS.", "", "", chainText, { title: "HTTP to HTTPS Redirect", detail: "HTTP is automatically redirected to HTTPS." }));
+  else findings.push(finding("redirect", "Pengalihan HTTP ke HTTPS", "gagal", "tinggi", "HTTP tidak dialihkan ke HTTPS" + (httpRes.error ? " (" + httpRes.error + ")" : " (berhenti di " + httpFinal + ")") + ".", "Data pengunjung bisa disadap atau diubah di tengah jalan (man-in-the-middle).", "Atur server agar semua permintaan HTTP dialihkan permanen (301) ke HTTPS.", chainText || ("GET http://" + host + "/\n→ " + (httpRes.error || httpRes.status)), { title: "HTTP to HTTPS Redirect", detail: "HTTP is not redirected to HTTPS" + (httpRes.error ? " (" + httpRes.error + ")" : " (stops at " + httpFinal + ")") + ".", impact: "Visitor data can be intercepted or altered in transit (man-in-the-middle).", fix: "Configure the server to permanently redirect (301) all HTTP requests to HTTPS." }));
 
   setStep(2, "Sertifikat TLS");
   const cert = await certInfo(host);
   const tlsDeep = await tlsDeepInfo(host);
   if (cancelled()) return;
-  if (cert && cert.daysLeft > 14) findings.push(finding("tls", "Sertifikat TLS", "lolos", "-", "Sertifikat dari " + cert.issuer + ", berlaku sampai " + cert.validTo + " (" + cert.daysLeft + " hari lagi).", "", "", "Penerbit: " + cert.issuer + "\nBerlaku: " + cert.validFrom + " s.d. " + cert.validTo));
-  else if (cert) findings.push(finding("tls", "Sertifikat TLS", "peringatan", "sedang", "Sertifikat dari " + cert.issuer + " akan kedaluwarsa dalam " + cert.daysLeft + " hari.", "Situs bisa menampilkan peringatan keamanan ke pengunjung.", "Perpanjang sertifikat dan aktifkan perpanjangan otomatis.", "Penerbit: " + cert.issuer + "\nBerlaku sampai: " + cert.validTo));
-  else findings.push(finding("tls", "Sertifikat TLS", "gagal", "tinggi", "Sertifikat TLS tidak bisa dibaca.", "Koneksi aman tidak bisa dipastikan.", "Pasang sertifikat TLS yang valid dari otoritas tepercaya.", "Koneksi TLS ke " + host + ":443 gagal dibaca."));
-  if (cert && cert.daysLeft <= 60 && cert.daysLeft > 14) findings.push(finding("tls", "Sertifikat Hampir Kedaluwarsa", "peringatan", "rendah", "Sertifikat kedaluwarsa dalam " + cert.daysLeft + " hari.", "Bila lupa diperpanjang, pengunjung melihat peringatan keamanan.", "Aktifkan perpanjangan otomatis sertifikat.", "Berlaku sampai: " + cert.validTo));
+  if (cert && cert.daysLeft > 14) findings.push(finding("tls", "Sertifikat TLS", "lolos", "-", "Sertifikat dari " + cert.issuer + ", berlaku sampai " + cert.validTo + " (" + cert.daysLeft + " hari lagi).", "", "", "Penerbit: " + cert.issuer + "\nBerlaku: " + cert.validFrom + " s.d. " + cert.validTo, { title: "TLS Certificate", detail: "Certificate from " + cert.issuer + ", valid until " + cert.validTo + " (" + cert.daysLeft + " days left).", evidence: "Issuer: " + cert.issuer + "\nValid: " + cert.validFrom + " to " + cert.validTo }));
+  else if (cert) findings.push(finding("tls", "Sertifikat TLS", "peringatan", "sedang", "Sertifikat dari " + cert.issuer + " akan kedaluwarsa dalam " + cert.daysLeft + " hari.", "Situs bisa menampilkan peringatan keamanan ke pengunjung.", "Perpanjang sertifikat dan aktifkan perpanjangan otomatis.", "Penerbit: " + cert.issuer + "\nBerlaku sampai: " + cert.validTo, { title: "TLS Certificate", detail: "Certificate from " + cert.issuer + " expires in " + cert.daysLeft + " days.", impact: "The site may show security warnings to visitors.", fix: "Renew the certificate and enable automatic renewal.", evidence: "Issuer: " + cert.issuer + "\nValid until: " + cert.validTo }));
+  else findings.push(finding("tls", "Sertifikat TLS", "gagal", "tinggi", "Sertifikat TLS tidak bisa dibaca.", "Koneksi aman tidak bisa dipastikan.", "Pasang sertifikat TLS yang valid dari otoritas tepercaya.", "Koneksi TLS ke " + host + ":443 gagal dibaca.", { title: "TLS Certificate", detail: "The TLS certificate could not be read.", impact: "A secure connection cannot be verified.", fix: "Install a valid TLS certificate from a trusted authority.", evidence: "TLS connection to " + host + ":443 could not be read." }));
+  if (cert && cert.daysLeft <= 60 && cert.daysLeft > 14) findings.push(finding("tls", "Sertifikat Hampir Kedaluwarsa", "peringatan", "rendah", "Sertifikat kedaluwarsa dalam " + cert.daysLeft + " hari.", "Bila lupa diperpanjang, pengunjung melihat peringatan keamanan.", "Aktifkan perpanjangan otomatis sertifikat.", "Berlaku sampai: " + cert.validTo, { title: "Certificate Expiring Soon", detail: "The certificate expires in " + cert.daysLeft + " days.", impact: "If renewal is forgotten, visitors will see a security warning.", fix: "Enable automatic certificate renewal.", evidence: "Valid until: " + cert.validTo }));
   if (tlsDeep && tlsDeep.probed) {
     const oldOnes = tlsDeep.versions.filter((v) => v.supported && (v.name === "TLS 1.0" || v.name === "TLS 1.1")).map((v) => v.name);
-    if (oldOnes.length) findings.push(finding("tlsold", "Versi TLS Lama Masih Aktif", "gagal", "sedang", oldOnes.join(" dan ") + " masih diterima server.", "Protokol lama punya kelemahan kriptografi yang diketahui.", "Matikan TLS 1.0 dan 1.1; pakai TLS 1.2 dan 1.3 saja.", tlsDeep.versions.map((v) => v.name + ": " + (v.supported ? "didukung" : "tidak")).join("\n")));
-    else findings.push(finding("tlsold", "Versi TLS", "lolos", "-", "Hanya TLS 1.2/1.3 yang diterima.", "", "", tlsDeep.versions.map((v) => v.name + ": " + (v.supported ? "didukung" : "tidak")).join("\n")));
+    if (oldOnes.length) findings.push(finding("tlsold", "Versi TLS Lama Masih Aktif", "gagal", "sedang", oldOnes.join(" dan ") + " masih diterima server.", "Protokol lama punya kelemahan kriptografi yang diketahui.", "Matikan TLS 1.0 dan 1.1; pakai TLS 1.2 dan 1.3 saja.", tlsDeep.versions.map((v) => v.name + ": " + (v.supported ? "didukung" : "tidak")).join("\n"), { title: "Old TLS Versions Still Active", detail: oldOnes.join(" and ") + " are still accepted by the server.", impact: "Old protocols have known cryptographic weaknesses.", fix: "Disable TLS 1.0 and 1.1; use TLS 1.2 and 1.3 only.", evidence: tlsDeep.versions.map((v) => v.name + ": " + (v.supported ? "supported" : "no")).join("\n") }));
+    else findings.push(finding("tlsold", "Versi TLS", "lolos", "-", "Hanya TLS 1.2/1.3 yang diterima.", "", "", tlsDeep.versions.map((v) => v.name + ": " + (v.supported ? "didukung" : "tidak")).join("\n"), { title: "TLS Versions", detail: "Only TLS 1.2/1.3 are accepted.", evidence: tlsDeep.versions.map((v) => v.name + ": " + (v.supported ? "supported" : "no")).join("\n") }));
     if (tlsDeep.cipher) {
       const weak = /3DES|RC4|NULL|EXPORT|MD5|DES-CBC/i.test(tlsDeep.cipher.name || "");
-      if (weak) findings.push(finding("tlscipher", "Cipher TLS Lemah", "peringatan", "sedang", "Cipher ternegosiasi lemah: " + tlsDeep.cipher.name + ".", "Enkripsi lebih mudah dipecahkan penyerang.", "Gunakan cipher modern AES-GCM atau ChaCha20-Poly1305.", "Cipher: " + tlsDeep.cipher.name + "\nProtokol: " + tlsDeep.cipher.version));
-      else findings.push(finding("tlscipher", "Cipher TLS", "lolos", "-", "Cipher modern: " + tlsDeep.cipher.name + ".", "", "", "Cipher: " + tlsDeep.cipher.name + "\nProtokol: " + tlsDeep.cipher.version));
+      if (weak) findings.push(finding("tlscipher", "Cipher TLS Lemah", "peringatan", "sedang", "Cipher ternegosiasi lemah: " + tlsDeep.cipher.name + ".", "Enkripsi lebih mudah dipecahkan penyerang.", "Gunakan cipher modern AES-GCM atau ChaCha20-Poly1305.", "Cipher: " + tlsDeep.cipher.name + "\nProtokol: " + tlsDeep.cipher.version, { title: "Weak TLS Cipher", detail: "Negotiated cipher is weak: " + tlsDeep.cipher.name + ".", impact: "Encryption is easier for attackers to break.", fix: "Use modern ciphers such as AES-GCM or ChaCha20-Poly1305.", evidence: "Cipher: " + tlsDeep.cipher.name + "\nProtocol: " + tlsDeep.cipher.version }));
+      else findings.push(finding("tlscipher", "Cipher TLS", "lolos", "-", "Cipher modern: " + tlsDeep.cipher.name + ".", "", "", "Cipher: " + tlsDeep.cipher.name + "\nProtokol: " + tlsDeep.cipher.version, { title: "TLS Cipher", detail: "Modern cipher: " + tlsDeep.cipher.name + ".", evidence: "Cipher: " + tlsDeep.cipher.name + "\nProtocol: " + tlsDeep.cipher.version }));
     }
   }
 
@@ -264,36 +265,36 @@ async function runScan(job) {
   const h = httpsRes.headers || {};
   const has = (n) => typeof h[n] === "string" && h[n].length > 0;
   const ev = (n) => has(n) ? (n + ": " + h[n]) : ("Header " + n + " tidak ditemukan pada respons.");
-  if (has("strict-transport-security")) findings.push(finding("hsts", "Strict-Transport-Security (HSTS)", "lolos", "-", "Header HSTS terpasang.", "", "", ev("strict-transport-security")));
-  else findings.push(finding("hsts", "Strict-Transport-Security (HSTS)", "gagal", "sedang", "Header HSTS tidak ditemukan.", "Browser tidak dipaksa selalu memakai HTTPS, sehingga koneksi bisa diturunkan ke HTTP.", "Tambahkan header Strict-Transport-Security: max-age=31536000; includeSubDomains.", ev("strict-transport-security")));
-  if (has("content-security-policy")) findings.push(finding("csp", "Content-Security-Policy (CSP)", "lolos", "-", "Header CSP terpasang.", "", "", ev("content-security-policy")));
-  else findings.push(finding("csp", "Content-Security-Policy (CSP)", "peringatan", "rendah", "Header CSP tidak ditemukan.", "Perlindungan terhadap serangan suntik skrip (XSS) lebih lemah.", "Tambahkan Content-Security-Policy yang membatasi sumber skrip dan konten.", ev("content-security-policy")));
+  if (has("strict-transport-security")) findings.push(finding("hsts", "Strict-Transport-Security (HSTS)", "lolos", "-", "Header HSTS terpasang.", "", "", ev("strict-transport-security"), { title: "Strict-Transport-Security (HSTS)", detail: "HSTS header is set." }));
+  else findings.push(finding("hsts", "Strict-Transport-Security (HSTS)", "gagal", "sedang", "Header HSTS tidak ditemukan.", "Browser tidak dipaksa selalu memakai HTTPS, sehingga koneksi bisa diturunkan ke HTTP.", "Tambahkan header Strict-Transport-Security: max-age=31536000; includeSubDomains.", ev("strict-transport-security"), { title: "Strict-Transport-Security (HSTS)", detail: "HSTS header not found.", impact: "Browsers are not forced to always use HTTPS, so connections can be downgraded to HTTP.", fix: "Add the header Strict-Transport-Security: max-age=31536000; includeSubDomains." }));
+  if (has("content-security-policy")) findings.push(finding("csp", "Content-Security-Policy (CSP)", "lolos", "-", "Header CSP terpasang.", "", "", ev("content-security-policy"), { title: "Content-Security-Policy (CSP)", detail: "CSP header is set." }));
+  else findings.push(finding("csp", "Content-Security-Policy (CSP)", "peringatan", "rendah", "Header CSP tidak ditemukan.", "Perlindungan terhadap serangan suntik skrip (XSS) lebih lemah.", "Tambahkan Content-Security-Policy yang membatasi sumber skrip dan konten.", ev("content-security-policy"), { title: "Content-Security-Policy (CSP)", detail: "CSP header not found.", impact: "Protection against script injection (XSS) is weaker.", fix: "Add a Content-Security-Policy that restricts script and content sources." }));
   const xfo = (h["x-frame-options"] || "").toLowerCase();
   const csp = (h["content-security-policy"] || "").toLowerCase();
-  if (xfo.includes("deny") || xfo.includes("sameorigin") || csp.includes("frame-ancestors")) findings.push(finding("clickjacking", "Perlindungan Clickjacking", "lolos", "-", "Perlindungan frame terpasang.", "", "", ev("x-frame-options")));
-  else findings.push(finding("clickjacking", "Perlindungan Clickjacking", "gagal", "sedang", "Tidak ada X-Frame-Options atau frame-ancestors.", "Situs bisa dijebak di dalam situs lain untuk menipu klik pengguna.", "Tambahkan X-Frame-Options: SAMEORIGIN atau CSP frame-ancestors 'self'.", ev("x-frame-options")));
-  if ((h["x-content-type-options"] || "").toLowerCase().includes("nosniff")) findings.push(finding("xcto", "X-Content-Type-Options", "lolos", "-", "nosniff terpasang.", "", "", ev("x-content-type-options")));
-  else findings.push(finding("xcto", "X-Content-Type-Options", "gagal", "rendah", "Header X-Content-Type-Options tidak ditemukan.", "Browser bisa menebak tipe berkas secara keliru (MIME sniffing).", "Tambahkan X-Content-Type-Options: nosniff.", ev("x-content-type-options")));
-  if (has("referrer-policy")) findings.push(finding("referrer", "Referrer-Policy", "lolos", "-", "Referrer-Policy terpasang.", "", "", ev("referrer-policy")));
-  else findings.push(finding("referrer", "Referrer-Policy", "peringatan", "rendah", "Header Referrer-Policy tidak ditemukan.", "Alamat halaman bisa bocor ke situs lain.", "Tambahkan Referrer-Policy: strict-origin-when-cross-origin.", ev("referrer-policy")));
-  if (has("permissions-policy")) findings.push(finding("permissions", "Permissions-Policy", "lolos", "-", "Permissions-Policy terpasang.", "", "", ev("permissions-policy")));
-  else findings.push(finding("permissions", "Permissions-Policy", "peringatan", "rendah", "Header Permissions-Policy tidak ditemukan.", "Fitur browser seperti kamera dan lokasi tidak dibatasi secara eksplisit.", "Tambahkan Permissions-Policy yang membatasi fitur sensitif.", ev("permissions-policy")));
+  if (xfo.includes("deny") || xfo.includes("sameorigin") || csp.includes("frame-ancestors")) findings.push(finding("clickjacking", "Perlindungan Clickjacking", "lolos", "-", "Perlindungan frame terpasang.", "", "", ev("x-frame-options"), { title: "Clickjacking Protection", detail: "Frame protection is set." }));
+  else findings.push(finding("clickjacking", "Perlindungan Clickjacking", "gagal", "sedang", "Tidak ada X-Frame-Options atau frame-ancestors.", "Situs bisa dijebak di dalam situs lain untuk menipu klik pengguna.", "Tambahkan X-Frame-Options: SAMEORIGIN atau CSP frame-ancestors 'self'.", ev("x-frame-options"), { title: "Clickjacking Protection", detail: "No X-Frame-Options or frame-ancestors.", impact: "The site can be framed inside another site to trick user clicks.", fix: "Add X-Frame-Options: SAMEORIGIN or CSP frame-ancestors 'self'." }));
+  if ((h["x-content-type-options"] || "").toLowerCase().includes("nosniff")) findings.push(finding("xcto", "X-Content-Type-Options", "lolos", "-", "nosniff terpasang.", "", "", ev("x-content-type-options"), { title: "X-Content-Type-Options", detail: "nosniff is set." }));
+  else findings.push(finding("xcto", "X-Content-Type-Options", "gagal", "rendah", "Header X-Content-Type-Options tidak ditemukan.", "Browser bisa menebak tipe berkas secara keliru (MIME sniffing).", "Tambahkan X-Content-Type-Options: nosniff.", ev("x-content-type-options"), { title: "X-Content-Type-Options", detail: "X-Content-Type-Options header not found.", impact: "Browsers may guess file types incorrectly (MIME sniffing).", fix: "Add X-Content-Type-Options: nosniff." }));
+  if (has("referrer-policy")) findings.push(finding("referrer", "Referrer-Policy", "lolos", "-", "Referrer-Policy terpasang.", "", "", ev("referrer-policy"), { title: "Referrer-Policy", detail: "Referrer-Policy is set." }));
+  else findings.push(finding("referrer", "Referrer-Policy", "peringatan", "rendah", "Header Referrer-Policy tidak ditemukan.", "Alamat halaman bisa bocor ke situs lain.", "Tambahkan Referrer-Policy: strict-origin-when-cross-origin.", ev("referrer-policy"), { title: "Referrer-Policy", detail: "Referrer-Policy header not found.", impact: "Page addresses can leak to other sites.", fix: "Add Referrer-Policy: strict-origin-when-cross-origin." }));
+  if (has("permissions-policy")) findings.push(finding("permissions", "Permissions-Policy", "lolos", "-", "Permissions-Policy terpasang.", "", "", ev("permissions-policy"), { title: "Permissions-Policy", detail: "Permissions-Policy is set." }));
+  else findings.push(finding("permissions", "Permissions-Policy", "peringatan", "rendah", "Header Permissions-Policy tidak ditemukan.", "Fitur browser seperti kamera dan lokasi tidak dibatasi secara eksplisit.", "Tambahkan Permissions-Policy yang membatasi fitur sensitif.", ev("permissions-policy"), { title: "Permissions-Policy", detail: "Permissions-Policy header not found.", impact: "Browser features such as camera and location are not explicitly restricted.", fix: "Add a Permissions-Policy that restricts sensitive features." }));
   const leaks = [h["server"] || "", h["x-powered-by"] || ""].filter((v) => /\d+\.\d+/.test(v));
-  if (leaks.length) findings.push(finding("techleak", "Bocoran Versi Teknologi", "peringatan", "rendah", "Versi teknologi terbaca: " + leaks.join(", "), "Penyerang lebih mudah mencari celah yang cocok dengan versi tersebut.", "Sembunyikan nomor versi pada header Server dan X-Powered-By.", "Server: " + (h["server"] || "-") + "\nX-Powered-By: " + (h["x-powered-by"] || "-")));
-  else findings.push(finding("techleak", "Bocoran Versi Teknologi", "lolos", "-", "Tidak ada nomor versi teknologi yang bocor.", "", "", "Server: " + (h["server"] || "(tidak dikirim)") + "\nX-Powered-By: " + (h["x-powered-by"] || "(tidak dikirim)")));
+  if (leaks.length) findings.push(finding("techleak", "Bocoran Versi Teknologi", "peringatan", "rendah", "Versi teknologi terbaca: " + leaks.join(", "), "Penyerang lebih mudah mencari celah yang cocok dengan versi tersebut.", "Sembunyikan nomor versi pada header Server dan X-Powered-By.", "Server: " + (h["server"] || "-") + "\nX-Powered-By: " + (h["x-powered-by"] || "-"), { title: "Technology Version Leak", detail: "Technology versions are exposed: " + leaks.join(", "), impact: "Attackers can more easily find flaws matching those versions.", fix: "Hide version numbers in the Server and X-Powered-By headers." }));
+  else findings.push(finding("techleak", "Bocoran Versi Teknologi", "lolos", "-", "Tidak ada nomor versi teknologi yang bocor.", "", "", "Server: " + (h["server"] || "(tidak dikirim)") + "\nX-Powered-By: " + (h["x-powered-by"] || "(tidak dikirim)"), { title: "Technology Version Leak", detail: "No technology version numbers are exposed.", evidence: "Server: " + (h["server"] || "(not sent)") + "\nX-Powered-By: " + (h["x-powered-by"] || "(not sent)") }));
 
   setStep(4, "Cookie & security.txt");
   const cookies = h["set-cookie"] || [];
-  if (!cookies.length) findings.push(finding("cookie", "Keamanan Cookie", "info", "-", "Tidak ada cookie yang dikirim pada respons awal, jadi tidak dinilai.", "", "", "Respons tidak memuat header Set-Cookie."));
+  if (!cookies.length) findings.push(finding("cookie", "Keamanan Cookie", "info", "-", "Tidak ada cookie yang dikirim pada respons awal, jadi tidak dinilai.", "", "", "Respons tidak memuat header Set-Cookie.", { title: "Cookie Security", detail: "No cookies were sent in the initial response, so this was not assessed.", evidence: "The response contains no Set-Cookie header." }));
   else {
     const bad = cookies.filter((c) => !/secure/i.test(c) || !/httponly/i.test(c));
-    if (bad.length) findings.push(finding("cookie", "Keamanan Cookie", "peringatan", "sedang", bad.length + " dari " + cookies.length + " cookie tidak memakai Secure dan/atau HttpOnly.", "Cookie bisa dicuri lewat koneksi tidak aman atau skrip jahat.", "Pasang bendera Secure, HttpOnly, dan SameSite pada cookie.", cookies.join("\n")));
-    else findings.push(finding("cookie", "Keamanan Cookie", "lolos", "-", "Semua cookie memakai Secure dan HttpOnly.", "", "", cookies.join("\n")));
+    if (bad.length) findings.push(finding("cookie", "Keamanan Cookie", "peringatan", "sedang", bad.length + " dari " + cookies.length + " cookie tidak memakai Secure dan/atau HttpOnly.", "Cookie bisa dicuri lewat koneksi tidak aman atau skrip jahat.", "Pasang bendera Secure, HttpOnly, dan SameSite pada cookie.", cookies.join("\n"), { title: "Cookie Security", detail: bad.length + " of " + cookies.length + " cookies do not use Secure and/or HttpOnly.", impact: "Cookies can be stolen over insecure connections or by malicious scripts.", fix: "Set the Secure, HttpOnly, and SameSite flags on cookies." }));
+    else findings.push(finding("cookie", "Keamanan Cookie", "lolos", "-", "Semua cookie memakai Secure dan HttpOnly.", "", "", cookies.join("\n"), { title: "Cookie Security", detail: "All cookies use Secure and HttpOnly." }));
   }
   const sec = await requestRaw("https://" + host + "/.well-known/security.txt");
   if (cancelled()) return;
-  if (!sec.error && sec.status === 200) findings.push(finding("securitytxt", "Berkas security.txt", "lolos", "-", "Berkas security.txt ditemukan.", "", "", "GET https://" + host + "/.well-known/security.txt\n→ 200"));
-  else findings.push(finding("securitytxt", "Berkas security.txt", "gagal", "rendah", "Berkas security.txt tidak ditemukan.", "Peneliti keamanan tidak punya jalur kontak resmi untuk melaporkan temuan.", "Buat berkas /.well-known/security.txt berisi kontak tim keamanan.", "GET https://" + host + "/.well-known/security.txt\n→ " + (sec.error || sec.status)));
+  if (!sec.error && sec.status === 200) findings.push(finding("securitytxt", "Berkas security.txt", "lolos", "-", "Berkas security.txt ditemukan.", "", "", "GET https://" + host + "/.well-known/security.txt\n→ 200", { title: "security.txt File", detail: "security.txt file found." }));
+  else findings.push(finding("securitytxt", "Berkas security.txt", "gagal", "rendah", "Berkas security.txt tidak ditemukan.", "Peneliti keamanan tidak punya jalur kontak resmi untuk melaporkan temuan.", "Buat berkas /.well-known/security.txt berisi kontak tim keamanan.", "GET https://" + host + "/.well-known/security.txt\n→ " + (sec.error || sec.status), { title: "security.txt File", detail: "security.txt file not found.", impact: "Security researchers have no official contact channel to report findings.", fix: "Create /.well-known/security.txt with the security team contact." }));
 
   setStep(5, "Menyusun laporan");
   const weights = { tinggi: 15, sedang: 8, rendah: 4 };
@@ -309,13 +310,34 @@ async function runScan(job) {
   if (prev) {
     const badNow = new Set(findings.filter((f) => f.status === "gagal" || f.status === "peringatan").map((f) => f.id));
     const badPrev = new Set((prev.findings || []).filter((f) => f.status === "gagal" || f.status === "peringatan").map((f) => f.id));
-    const titleOf = (id) => (findings.find((f) => f.id === id) || (prev.findings || []).find((f) => f.id === id) || {}).title || id;
+    const titleOf = (id) => { const f = findings.find((x) => x.id === id) || (prev.findings || []).find((x) => x.id === id) || {}; return { id, title: f.title || id, titleEn: f.titleEn || "" }; };
     changes = { scoreDelta: score - prev.score, prevScore: prev.score, newFindings: [...badNow].filter((id) => !badPrev.has(id)).map(titleOf), fixedFindings: [...badPrev].filter((id) => !badNow.has(id)).map(titleOf) };
   }
   const result = { id: uid(), userId: job.userId, target: urlStr, host, scannedAt: nowIso(), score, grade, cert, tls: tlsDeep, findings, changes };
   result.report = reportText(result);
+  result.reportEn = reportTextEn(result);
   db.scans.unshift(result); db.scans = db.scans.slice(0, 1000); saveDb();
   job.status = "selesai"; job.percent = 100; job.resultId = result.id;
+}
+function reportTextEn(r) {
+  const sevEn = { tinggi: "HIGH", sedang: "MEDIUM", rendah: "LOW" };
+  const lines = ["WEB SECURITY FINDINGS REPORT — SIAP Aman", "Site: " + r.target, "Scan date: " + r.scannedAt, "Security score: " + r.score + "/100 (grade " + r.grade + ")", "", "FINDINGS:"];
+  for (const f of r.findings.filter((x) => x.status === "gagal" || x.status === "peringatan")) {
+    lines.push("- [" + (sevEn[f.severity] || f.severity.toUpperCase()) + "] " + (f.titleEn || f.title));
+    lines.push("  Detail: " + (f.detailEn || f.detail));
+    lines.push("  Evidence: " + (f.evidenceEn || f.evidence).replace(/\n/g, " | "));
+    lines.push("  Impact: " + (f.impactEn || f.impact));
+    lines.push("  Fix: " + (f.fixEn || f.fix));
+    if (f.owasp) lines.push("  Standard: OWASP " + f.owasp);
+  }
+  if (r.changes) {
+    lines.push("", "CHANGES SINCE PREVIOUS SCAN (score " + r.changes.prevScore + " → " + r.score + "):");
+    for (const t of r.changes.fixedFindings) lines.push("- FIXED: " + (t.titleEn || t.title || t));
+    for (const t of r.changes.newFindings) lines.push("- NEW: " + (t.titleEn || t.title || t));
+    if (!r.changes.fixedFindings.length && !r.changes.newFindings.length) lines.push("- No finding changes.");
+  }
+  lines.push("", "This scan was passive/non-intrusive, reading only the site's public responses, within an official bug bounty program scope.");
+  return lines.join("\n");
 }
 function reportText(r) {
   const lines = ["LAPORAN TEMUAN KEAMANAN WEB — SIAP Aman", "Situs: " + r.target, "Tanggal pemeriksaan: " + r.scannedAt, "Skor keamanan: " + r.score + "/100 (nilai " + r.grade + ")", "", "TEMUAN:"];
@@ -329,8 +351,8 @@ function reportText(r) {
   }
   if (r.changes) {
     lines.push("", "PERUBAHAN DARI PEMERIKSAAN SEBELUMNYA (skor " + r.changes.prevScore + " → " + r.score + "):");
-    for (const t of r.changes.fixedFindings) lines.push("- DIPERBAIKI: " + t);
-    for (const t of r.changes.newFindings) lines.push("- BARU: " + t);
+    for (const t of r.changes.fixedFindings) lines.push("- DIPERBAIKI: " + (t.title || t));
+    for (const t of r.changes.newFindings) lines.push("- BARU: " + (t.title || t));
     if (!r.changes.fixedFindings.length && !r.changes.newFindings.length) lines.push("- Tidak ada perubahan temuan.");
   }
   lines.push("", "Pemeriksaan dilakukan secara pasif/non-intrusif, hanya membaca respons publik situs, dalam ruang lingkup program bug bounty resmi.");
@@ -361,16 +383,16 @@ async function refreshPrograms() {
   const paid = items.filter((p) => p.bounty && !p.disabled && !p.archived && p.public).map((p) => {
     const name = (p.business_unit && p.business_unit.name) || p.title;
     const isId = p.country === "ID" || ID_HINTS.some((h) => (name + " " + p.title).toLowerCase().includes(h));
-    return { name: name + " (YesWeHack)", detail: "Program bug bounty berbayar aktif. Hadiah " + (p.bounty_reward_min || "?") + "–" + (p.bounty_reward_max || "?") + " per laporan valid.", url: "https://www.yeswehack.com/programs/" + p.slug, isId, max: p.bounty_reward_max || 0 };
+    return { name: name + " (YesWeHack)", detail: "Program bug bounty berbayar aktif. Hadiah " + (p.bounty_reward_min || "?") + "–" + (p.bounty_reward_max || "?") + " per laporan valid.", detailEn: "Active paid bug bounty program. Rewards " + (p.bounty_reward_min || "?") + "–" + (p.bounty_reward_max || "?") + " per valid report.", url: "https://www.yeswehack.com/programs/" + p.slug, isId, max: p.bounty_reward_max || 0 };
   }).sort((a, b) => (b.isId - a.isId) || (b.max - a.max));
-  const autoItems = [...paid.filter((p) => p.isId), ...paid.filter((p) => !p.isId).slice(0, 8)].map(({ name, detail, url }) => ({ name, detail, url }));
+  const autoItems = [...paid.filter((p) => p.isId), ...paid.filter((p) => !p.isId).slice(0, 8)].map(({ name, detail, detailEn, url }) => ({ name, detail, detailEn, url }));
   programsCache = { updatedAt: nowIso(), autoItems };
   try { fs.writeFileSync(CACHE_FILE, JSON.stringify(programsCache, null, 2)); } catch {}
   return programsCache;
 }
 function programsPayload() {
   const groups = JSON.parse(JSON.stringify(PROGRAMS_BASE));
-  if (programsCache && programsCache.autoItems && programsCache.autoItems.length) groups.unshift({ group: "Memberi uang — diperbarui otomatis dari YesWeHack", items: programsCache.autoItems });
+  if (programsCache && programsCache.autoItems && programsCache.autoItems.length) groups.unshift({ group: "Memberi uang — diperbarui otomatis dari YesWeHack", groupEn: "Pays money — auto-updated from YesWeHack", items: programsCache.autoItems });
   return { updatedAt: programsCache ? programsCache.updatedAt : null, groups };
 }
 
@@ -434,7 +456,7 @@ const server = http.createServer(async (req, res) => {
         const token = crypto.randomBytes(32).toString("hex");
         db.resets.push({ id: uid(), userId: user.id, tokenHash: sha256(token), expiresAt: new Date(Date.now() + 3600e3).toISOString(), used: false });
         saveDb();
-        await sendResetEmail(em, baseUrl(req) + "/#/reset?token=" + token);
+        await sendResetEmail(em, baseUrl(req) + "/#/reset?token=" + token, user.lang);
       }
       return sendJson(200, { ok: true, message: "Bila email terdaftar, tautan reset sudah dikirim. Tautan berlaku 1 jam." });
     }
@@ -449,7 +471,7 @@ const server = http.createServer(async (req, res) => {
       r.used = true;
       db.sessions = db.sessions.filter((s) => s.userId !== user.id);
       saveDb();
-      sendEmail(user.email, "Kata sandi diatur ulang — SIAP Aman", "Halo " + user.name + ",\n\nKata sandi akun SIAP Aman kamu baru saja diatur ulang pada " + new Date().toLocaleString("id-ID") + ". Semua perangkat telah dikeluarkan.\n\nBila ini bukan kamu, segera hubungi pemilik platform dan amankan emailmu.\n\nSIAP Aman — Sistem Informasi Akbar Platform");
+      sendEmail(user.email, user.lang === "en" ? "Password reset — SIAP Aman" : "Kata sandi diatur ulang — SIAP Aman", user.lang === "en" ? "Hello " + user.name + ",\n\nYour SIAP Aman password was just reset on " + new Date().toLocaleString("en-GB") + ". All devices have been signed out.\n\nIf this was not you, contact the platform owner and secure your email.\n\nSIAP Aman — Sistem Informasi Akbar Platform" : "Halo " + user.name + ",\n\nKata sandi akun SIAP Aman kamu baru saja diatur ulang pada " + new Date().toLocaleString("id-ID") + ". Semua perangkat telah dikeluarkan.\n\nBila ini bukan kamu, segera hubungi pemilik platform dan amankan emailmu.\n\nSIAP Aman — Sistem Informasi Akbar Platform");
       return sendJson(200, { ok: true });
     }
     if (u.pathname === "/api/auth/change-password" && req.method === "POST") {
@@ -461,7 +483,7 @@ const server = http.createServer(async (req, res) => {
       const mCur = /^Bearer\s+(.+)$/.exec(req.headers.authorization || "");
       db.sessions = db.sessions.filter((s) => s.userId !== user.id || (mCur && s.tokenHash === sha256(mCur[1])));
       saveDb();
-      sendEmail(user.email, "Kata sandi diubah — SIAP Aman", "Halo " + user.name + ",\n\nKata sandi akun SIAP Aman kamu baru saja diubah pada " + new Date().toLocaleString("id-ID") + ". Perangkat lain telah dikeluarkan.\n\nBila ini bukan kamu, segera atur ulang kata sandi lewat halaman Lupa kata sandi.\n\nSIAP Aman — Sistem Informasi Akbar Platform");
+      sendEmail(user.email, user.lang === "en" ? "Password changed — SIAP Aman" : "Kata sandi diubah — SIAP Aman", user.lang === "en" ? "Hello " + user.name + ",\n\nYour SIAP Aman password was just changed on " + new Date().toLocaleString("en-GB") + ". Other devices have been signed out.\n\nIf this was not you, reset your password via the Forgot password page.\n\nSIAP Aman — Sistem Informasi Akbar Platform" : "Halo " + user.name + ",\n\nKata sandi akun SIAP Aman kamu baru saja diubah pada " + new Date().toLocaleString("id-ID") + ". Perangkat lain telah dikeluarkan.\n\nBila ini bukan kamu, segera atur ulang kata sandi lewat halaman Lupa kata sandi.\n\nSIAP Aman — Sistem Informasi Akbar Platform");
       return sendJson(200, { ok: true });
     }
     if (u.pathname === "/api/auth/profile" && req.method === "POST") {
@@ -517,7 +539,7 @@ const server = http.createServer(async (req, res) => {
       if (v.kind === "change-email" && v.newEmail) {
         if (db.users.some((x) => x.email === v.newEmail && x.id !== user.id)) return sendJson(409, { error: "Email baru sudah dipakai akun lain." });
         const oldEmail = user.email; user.email = v.newEmail; user.emailVerified = true; saveDb();
-        sendEmail(oldEmail, "Email akun SIAP Aman diganti", "Halo " + user.name + ",\n\nAlamat email akun SIAP Aman kamu telah diganti menjadi " + v.newEmail + " pada " + new Date().toLocaleString("id-ID") + ".\n\nBila ini bukan kamu, segera hubungi pemilik platform.\n\nSIAP Aman — Sistem Informasi Akbar Platform");
+        sendEmail(oldEmail, user.lang === "en" ? "Your SIAP Aman email was changed" : "Email akun SIAP Aman diganti", user.lang === "en" ? "Hello " + user.name + ",\n\nYour SIAP Aman account email was changed to " + v.newEmail + " on " + new Date().toLocaleString("en-GB") + ".\n\nIf this was not you, contact the platform owner.\n\nSIAP Aman — Sistem Informasi Akbar Platform" : "Halo " + user.name + ",\n\nAlamat email akun SIAP Aman kamu telah diganti menjadi " + v.newEmail + " pada " + new Date().toLocaleString("id-ID") + ".\n\nBila ini bukan kamu, segera hubungi pemilik platform.\n\nSIAP Aman — Sistem Informasi Akbar Platform");
         return sendJson(200, { ok: true, changed: true });
       }
       user.emailVerified = true; saveDb();
@@ -539,7 +561,7 @@ const server = http.createServer(async (req, res) => {
       if (db.users.some((x) => x.email === em)) return sendJson(409, { error: "Email itu sudah terdaftar. Gunakan email lain." });
       if (!verifyPassword(String(password || ""), user.passwordHash)) return sendJson(401, { error: "Kata sandi salah." });
       await sendVerifyEmail(user, req, "change-email", em);
-      sendEmail(user.email, "Permintaan ganti email — SIAP Aman", "Halo " + user.name + ",\n\nAda permintaan mengganti email akun SIAP Aman kamu menjadi " + em + ". Email hanya berubah setelah tautan konfirmasi di email baru diketuk.\n\nBila ini bukan kamu, abaikan dan ganti kata sandimu.\n\nSIAP Aman — Sistem Informasi Akbar Platform");
+      sendEmail(user.email, user.lang === "en" ? "Email change request — SIAP Aman" : "Permintaan ganti email — SIAP Aman", user.lang === "en" ? "Hello " + user.name + ",\n\nThere is a request to change your SIAP Aman account email to " + em + ". The email only changes after the confirmation link in the new email is clicked.\n\nIf this was not you, ignore this and change your password.\n\nSIAP Aman — Sistem Informasi Akbar Platform" : "Halo " + user.name + ",\n\nAda permintaan mengganti email akun SIAP Aman kamu menjadi " + em + ". Email hanya berubah setelah tautan konfirmasi di email baru diketuk.\n\nBila ini bukan kamu, abaikan dan ganti kata sandimu.\n\nSIAP Aman — Sistem Informasi Akbar Platform");
       return sendJson(200, { ok: true });
     }
     if (u.pathname === "/api/auth/sessions" && req.method === "GET") {
@@ -582,7 +604,8 @@ const server = http.createServer(async (req, res) => {
       const user = needAuth(); if (!user) return;
       const job = scanJobs.get(jobMatch[1]);
       if (!job || job.userId !== user.id) return sendJson(404, { error: "Pekerjaan pemeriksaan tidak ditemukan." });
-      return sendJson(200, { status: job.status, percent: job.percent, stepIndex: job.stepIndex, stepLabel: job.stepLabel, steps: job.steps, resultId: job.resultId, error: job.error || null });
+      const STEPS_EN = ["HTTPS Connection", "HTTP to HTTPS Redirect", "TLS Certificate", "Security Headers", "Cookies & security.txt", "Building report"];
+      return sendJson(200, { status: job.status, percent: job.percent, stepIndex: job.stepIndex, stepLabel: job.stepLabel, stepLabelEn: job.status === "berjalan" && job.percent === 0 && job.stepIndex === 0 ? "Preparing" : (STEPS_EN[job.stepIndex] || job.stepLabel), steps: job.steps, stepsEn: STEPS_EN, resultId: job.resultId, error: job.error || null });
     }
     const cancelMatch = u.pathname.match(/^\/api\/scan\/job\/([a-z0-9]+)\/cancel$/);
     if (cancelMatch && req.method === "POST") {
@@ -621,10 +644,10 @@ const server = http.createServer(async (req, res) => {
     }
 
     // ---------- Konfigurasi publik & status ----------
-    if (u.pathname === "/api/config" && req.method === "GET") return sendJson(200, { googleClientId: process.env.GOOGLE_CLIENT_ID || "", turnstileSiteKey: process.env.TURNSTILE_SITE_KEY || "", version: "1.3.0" });
+    if (u.pathname === "/api/config" && req.method === "GET") return sendJson(200, { googleClientId: process.env.GOOGLE_CLIENT_ID || "", turnstileSiteKey: process.env.TURNSTILE_SITE_KEY || "", version: "1.4.0" });
     if (u.pathname === "/api/status" && req.method === "GET") {
       const recentErrors = db.errors.filter((e) => Date.now() - new Date(e.at).getTime() < 3600e3).length;
-      return sendJson(200, { app: "ok", scan: lastScanOkAt ? "ok" : "belum-ada-pemeriksaan", email: (process.env.BREVO_API_KEY || process.env.RESEND_API_KEY) ? "ok" : "mode-catatan", lastScanOkAt, errorsLastHour: recentErrors, checkedAt: nowIso(), version: "1.3.0" });
+      return sendJson(200, { app: "ok", scan: lastScanOkAt ? "ok" : "belum-ada-pemeriksaan", email: (process.env.BREVO_API_KEY || process.env.RESEND_API_KEY) ? "ok" : "mode-catatan", lastScanOkAt, errorsLastHour: recentErrors, checkedAt: nowIso(), version: "1.4.0" });
     }
     if (u.pathname === "/api/admin/errors" && req.method === "GET") {
       const user = needAuth(); if (!user) return;
@@ -755,7 +778,7 @@ const server = http.createServer(async (req, res) => {
       const target = db.users.find((x) => x.email === em);
       team.members.push({ userId: target ? target.id : "pending:" + em, email: em, role: role === "admin" ? "admin" : "anggota" });
       saveDb();
-      if (target) notify(target.id, "Kamu bergabung ke tim " + team.name, "Peranmu: " + (role === "admin" ? "admin" : "anggota") + ".");
+      if (target) notify(target.id, "Kamu bergabung ke tim " + team.name, "Peranmu: " + (role === "admin" ? "admin" : "anggota") + ".", "You joined team " + team.name, "Your role: " + (role === "admin" ? "admin" : "member") + ".");
       return sendJson(200, { team: teamPayload(team) });
     }
     if (u.pathname === "/api/team/remove" && req.method === "POST") {
@@ -815,9 +838,11 @@ async function runScheduledScans() {
         if (dropped || highNew) {
           const user = db.users.find((x) => x.id === sch.userId);
           const title = "Skor " + res.host + " berubah: " + res.score + " (" + res.grade + ")";
-          const body = "Pemeriksaan terjadwal menemukan perubahan" + (dropped ? ": skor turun " + Math.abs(res.changes.scoreDelta) + " poin" : "") + (highNew ? "; temuan baru: " + res.changes.newFindings.join(", ") : "") + ". Buka SIAP Aman untuk rinciannya.";
-          notify(sch.userId, title, body);
-          if (user) await sendEmail(user.email, "[SIAP Aman] " + title, body + "\n\nSIAP Aman — Sistem Informasi Akbar Platform");
+          const body = "Pemeriksaan terjadwal menemukan perubahan" + (dropped ? ": skor turun " + Math.abs(res.changes.scoreDelta) + " poin" : "") + (highNew ? "; temuan baru: " + res.changes.newFindings.map((t) => t.title || t).join(", ") : "") + ". Buka SIAP Aman untuk rinciannya.";
+          const titleEn = "Scheduled scan: " + sch.target;
+          const bodyEn = "A scheduled scan found changes" + (dropped ? ": score dropped " + Math.abs(res.changes.scoreDelta) + " points" : "") + (highNew ? "; new findings: " + res.changes.newFindings.map((t) => t.titleEn || t.title || t).join(", ") : "") + ". Open SIAP Aman for details.";
+          notify(sch.userId, title, body, titleEn, bodyEn);
+          if (user) await sendEmail(user.email, "[SIAP Aman] " + (user.lang === "en" ? titleEn : title), (user.lang === "en" ? bodyEn : body) + "\n\nSIAP Aman — Sistem Informasi Akbar Platform");
         }
       }
     } catch (e) { logError("/schedule", e.message); }
