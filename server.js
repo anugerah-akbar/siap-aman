@@ -113,7 +113,8 @@ function backupDb(){ try{ const dir=path.join(DATA_DIR,"backups"); fs.mkdirSync(
 setInterval(backupDb, 24*3600*1000); setTimeout(backupDb, 5000);
 
 function isOwner(u){ const oe=(process.env.OWNER_EMAIL||"").toLowerCase(); return oe ? u.email===oe : (db.users[0] && db.users[0].id===u.id); }
-function publicUser(u) { return { id: u.id, name: u.name, email: u.email, plan: u.plan, createdAt: u.createdAt, twofa: !!u.twofaSecret, lang: u.lang||"id", hasApiKey: !!u.apiKeyHash, isOwner: isOwner(u), emailVerified: u.emailVerified !== false }; }
+function planOf(u) { return isOwner(u) ? "pro" : u.plan; }
+function publicUser(u) { return { id: u.id, name: u.name, email: u.email, plan: planOf(u), createdAt: u.createdAt, twofa: !!u.twofaSecret, lang: u.lang||"id", hasApiKey: !!u.apiKeyHash, isOwner: isOwner(u), emailVerified: u.emailVerified !== false }; }
 function logError(pathname, message){ try{ db.errors.unshift({ id: uid(), at: nowIso(), path: pathname||"", message: String(message||"").slice(0,300) }); db.errors=db.errors.slice(0,100); saveDb(); }catch{} }
 function notify(userId, title, body){ db.notifications.unshift({ id: uid(), userId, title, body, at: nowIso(), read: false }); db.notifications=db.notifications.slice(0,500); saveDb(); }
 function senderAddr(){ const f = process.env.EMAIL_FROM || ""; const m = /<([^>]+)>/.exec(f); return m ? m[1] : f; }
@@ -473,7 +474,7 @@ const server = http.createServer(async (req, res) => {
 
     if (u.pathname === "/api/auth/export" && req.method === "GET") {
       const user = needAuth(); if (!user) return;
-      return sendJson(200, { dieksporPada: nowIso(), akun: { nama: user.name, email: user.email, paket: user.plan, terdaftarSejak: user.createdAt, duaLangkah: !!user.twofaSecret }, pemeriksaan: db.scans.filter((x) => x.userId === user.id) });
+      return sendJson(200, { dieksporPada: nowIso(), akun: { nama: user.name, email: user.email, paket: planOf(user), terdaftarSejak: user.createdAt, duaLangkah: !!user.twofaSecret }, pemeriksaan: db.scans.filter((x) => x.userId === user.id) });
     }
     if (u.pathname === "/api/auth/2fa/setup" && req.method === "POST") {
       const user = needAuth(); if (!user) return;
@@ -570,7 +571,7 @@ const server = http.createServer(async (req, res) => {
       if (!url || !String(url).trim()) return sendJson(400, { error: "Masukkan alamat situs dulu." });
       const monthStart = new Date(); monthStart.setDate(1); monthStart.setHours(0, 0, 0, 0);
       const used = db.scans.filter((s) => s.userId === user.id && new Date(s.scannedAt) >= monthStart).length;
-      if (user.plan === "gratis" && used >= 10) return sendJson(403, { error: "Batas paket Gratis bulan ini sudah tercapai (10 pemeriksaan). Naik ke Pro untuk tanpa batas." });
+      if (planOf(user) === "gratis" && used >= 10) return sendJson(403, { error: "Batas paket Gratis bulan ini sudah tercapai (10 pemeriksaan). Naik ke Pro untuk tanpa batas." });
       const job = { id: uid(), userId: user.id, target: String(url), status: "berjalan", steps: ["Koneksi HTTPS", "Pengalihan HTTP ke HTTPS", "Sertifikat TLS", "Header keamanan", "Cookie & security.txt", "Menyusun laporan"], stepIndex: 0, stepLabel: "Menyiapkan", percent: 0, cancelled: false, resultId: null };
       scanJobs.set(job.id, job);
       runScan(job).then(() => { lastScanOkAt = nowIso(); }).catch((e) => { job.status = "gagal"; job.error = e.message; logError("/api/scan/start", e.message); });
@@ -616,7 +617,7 @@ const server = http.createServer(async (req, res) => {
       if (latest) for (const f of latest.findings) { if (f.status === "lolos") counts.lolos++; else if (counts[f.severity] !== undefined) counts[f.severity]++; }
       const monthStart = new Date(); monthStart.setDate(1); monthStart.setHours(0, 0, 0, 0);
       const used = mine.filter((s) => new Date(s.scannedAt) >= monthStart).length;
-      return sendJson(200, { trend: byHost, latest, counts, used, limit: user.plan === "gratis" ? 10 : null });
+      return sendJson(200, { trend: byHost, latest, counts, used, limit: planOf(user) === "gratis" ? 10 : null });
     }
 
     // ---------- Konfigurasi publik & status ----------
@@ -676,7 +677,7 @@ const server = http.createServer(async (req, res) => {
       if (!url) return sendJson(400, { error: "Isi url wajib ada." });
       const monthStart = new Date(); monthStart.setDate(1); monthStart.setHours(0, 0, 0, 0);
       const used = db.scans.filter((x) => x.userId === user.id && new Date(x.scannedAt) >= monthStart).length;
-      if (user.plan === "gratis" && used >= 10) return sendJson(403, { error: "Batas paket Gratis bulan ini tercapai." });
+      if (planOf(user) === "gratis" && used >= 10) return sendJson(403, { error: "Batas paket Gratis bulan ini tercapai." });
       const job = { id: uid(), userId: user.id, target: String(url), status: "berjalan", steps: ["Koneksi HTTPS", "Pengalihan HTTP ke HTTPS", "Sertifikat TLS", "Header keamanan", "Cookie & security.txt", "Menyusun laporan"], stepIndex: 0, stepLabel: "Menyiapkan", percent: 0, cancelled: false, resultId: null };
       await runScan(job);
       const res = db.scans.find((x) => x.id === job.resultId);
@@ -694,7 +695,7 @@ const server = http.createServer(async (req, res) => {
       const { target, freq } = await readBody();
       if (!target || !String(target).trim()) return sendJson(400, { error: "Alamat situs wajib diisi." });
       const mine = db.schedules.filter((x) => x.userId === user.id);
-      if (user.plan === "gratis" && mine.length >= 1) return sendJson(403, { error: "Paket Gratis maksimal 1 jadwal. Naik ke Pro untuk jadwal tanpa batas." });
+      if (planOf(user) === "gratis" && mine.length >= 1) return sendJson(403, { error: "Paket Gratis maksimal 1 jadwal. Naik ke Pro untuk jadwal tanpa batas." });
       const f = ["harian", "mingguan", "bulanan"].includes(freq) ? freq : "mingguan";
       const stepMs = f === "harian" ? 86400e3 : f === "bulanan" ? 30 * 86400e3 : 7 * 86400e3;
       const sch = { id: uid(), userId: user.id, target: String(target).trim(), freq: f, active: true, createdAt: nowIso(), nextRun: new Date(Date.now() + stepMs).toISOString(), lastRun: null, lastScore: null };
