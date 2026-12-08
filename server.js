@@ -15,8 +15,10 @@ const { URL } = require("url");
 const PORT = process.env.PORT || 3000;
 const APP_URL = process.env.APP_URL || ("http://localhost:" + PORT);
 const PUBLIC_DIR = path.join(__dirname, "public");
-const DB_FILE = path.join(__dirname, "db.json");
-const CACHE_FILE = path.join(__dirname, "programs-cache.json");
+const DATA_DIR = process.env.DATA_DIR || __dirname;
+try { fs.mkdirSync(DATA_DIR, { recursive: true }); } catch {}
+const DB_FILE = path.join(DATA_DIR, "db.json");
+const CACHE_FILE = path.join(DATA_DIR, "programs-cache.json");
 const PROGRAMS_BASE = JSON.parse(fs.readFileSync(path.join(__dirname, "programs.json"), "utf8"));
 
 // ---------- Database berkas (struktur siap dipindah ke SQLite/PostgreSQL) ----------
@@ -107,7 +109,7 @@ function b32decode(str){ let bits=0,val=0; const out=[]; for(const c of String(s
 function totp(secretB32, t){ const key=b32decode(secretB32); const counter=Math.floor((t||Date.now())/30000); const msg=Buffer.alloc(8); msg.writeBigUInt64BE(BigInt(counter)); const h=crypto.createHmac("sha1",key).update(msg).digest(); const off=h[h.length-1]&15; const code=((h[off]&127)<<24)|((h[off+1]&255)<<16)|((h[off+2]&255)<<8)|(h[off+3]&255); return String(code%1000000).padStart(6,"0"); }
 function totpOk(secret, code){ if(!secret||!code) return false; const c=String(code).replace(/\D/g,""); for(const d of [-30000,0,30000]) if(totp(secret, Date.now()+d)===c) return true; return false; }
 // ---------- Cadangan data berkala (14 hari terakhir) ----------
-function backupDb(){ try{ const dir=path.join(__dirname,"backups"); fs.mkdirSync(dir,{recursive:true}); fs.copyFileSync(DB_FILE, path.join(dir,"db-"+new Date().toISOString().slice(0,10)+".json")); const files=fs.readdirSync(dir).filter(x=>x.startsWith("db-")).sort(); while(files.length>14) fs.unlinkSync(path.join(dir,files.shift())); }catch{} }
+function backupDb(){ try{ const dir=path.join(DATA_DIR,"backups"); fs.mkdirSync(dir,{recursive:true}); fs.copyFileSync(DB_FILE, path.join(dir,"db-"+new Date().toISOString().slice(0,10)+".json")); const files=fs.readdirSync(dir).filter(x=>x.startsWith("db-")).sort(); while(files.length>14) fs.unlinkSync(path.join(dir,files.shift())); }catch{} }
 setInterval(backupDb, 24*3600*1000); setTimeout(backupDb, 5000);
 
 function isOwner(u){ const oe=(process.env.OWNER_EMAIL||"").toLowerCase(); return oe ? u.email===oe : (db.users[0] && db.users[0].id===u.id); }
@@ -787,7 +789,7 @@ const server = http.createServer(async (req, res) => {
     if (!filePath.startsWith(PUBLIC_DIR)) { res.writeHead(403); return res.end("Dilarang"); }
     fs.readFile(filePath, (err, data) => {
       if (err) { res.writeHead(404); return res.end("Tidak ditemukan"); }
-      res.writeHead(200, { "Content-Type": MIME[path.extname(filePath)] || "application/octet-stream" });
+      res.writeHead(200, { "Content-Type": MIME[path.extname(filePath)] || "application/octet-stream", "Cache-Control": filePath.endsWith(".html") ? "no-cache" : "public, max-age=86400" });
       res.end(data);
     });
   } catch (e) { logError(u.pathname, e.message); sendJson(500, { error: e.message }); }
