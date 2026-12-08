@@ -623,7 +623,7 @@ const server = http.createServer(async (req, res) => {
     if (u.pathname === "/api/config" && req.method === "GET") return sendJson(200, { googleClientId: process.env.GOOGLE_CLIENT_ID || "", turnstileSiteKey: process.env.TURNSTILE_SITE_KEY || "", version: "1.3.0" });
     if (u.pathname === "/api/status" && req.method === "GET") {
       const recentErrors = db.errors.filter((e) => Date.now() - new Date(e.at).getTime() < 3600e3).length;
-      return sendJson(200, { app: "ok", scan: lastScanOkAt ? "ok" : "belum-ada-pemeriksaan", email: process.env.RESEND_API_KEY ? "ok" : "mode-catatan", lastScanOkAt, errorsLastHour: recentErrors, checkedAt: nowIso(), version: "1.3.0" });
+      return sendJson(200, { app: "ok", scan: lastScanOkAt ? "ok" : "belum-ada-pemeriksaan", email: (process.env.BREVO_API_KEY || process.env.RESEND_API_KEY) ? "ok" : "mode-catatan", lastScanOkAt, errorsLastHour: recentErrors, checkedAt: nowIso(), version: "1.3.0" });
     }
     if (u.pathname === "/api/admin/errors" && req.method === "GET") {
       const user = needAuth(); if (!user) return;
