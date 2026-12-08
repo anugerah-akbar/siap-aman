@@ -20,7 +20,9 @@ Aplikasi web profesional untuk memeriksa keamanan sebuah situs secara pasif (non
 
 - `PORT` — port server (hosting mengisinya otomatis).
 - `APP_URL` — alamat publik aplikasimu, misalnya `https://siap-aman.onrender.com` (dipakai untuk tautan reset).
-- `RESEND_API_KEY` — kunci Resend (paket gratis) untuk mengirim email reset sungguhan. Tanpa kunci ini, tautan reset ditulis ke log server (mode pengembangan).
+- `BREVO_API_KEY` — kunci Brevo (paket gratis 300 email/hari, tanpa kartu, tanpa domain: cukup verifikasi satu alamat pengirim) untuk mengirim email konfirmasi, reset, dan pemberitahuan keamanan. Atur `EMAIL_FROM` ke alamat pengirim yang terverifikasi di Brevo.
+- `RESEND_API_KEY` — alternatif Resend (paket gratis hanya bisa mengirim ke email pemilik akun sampai domain diverifikasi).
+- `TURNSTILE_SITE_KEY` dan `TURNSTILE_SECRET_KEY` — perlindungan anti-bot Cloudflare Turnstile (gratis) di formulir Daftar dan Masuk. Tanpa kunci ini, verifikasi anti-bot dilewati.
 - `EMAIL_FROM` — pengirim email reset (opsional).
 
 ## Isi folder
