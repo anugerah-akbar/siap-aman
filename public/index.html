@@ -33,6 +33,16 @@ h3{font-size:17px;margin:14px 0 8px}
 .sub,.muted{color:var(--muted);font-size:14px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:14px;overflow:hidden}
 label{font-size:14px;color:var(--muted)}
+.pwwrap{position:relative}
+.pwwrap input{padding-right:48px}
+.eye{position:absolute;right:6px;top:50%;transform:translateY(-50%);background:none;border:none;color:var(--muted);cursor:pointer;padding:8px;display:flex}
+.eye svg{width:22px;height:22px}
+.pwmeter{display:flex;gap:5px;margin:8px 0 4px}
+.pwmeter i{flex:1;height:6px;border-radius:3px;background:var(--line)}
+.pwmeter i.on1{background:var(--bad)}.pwmeter i.on2{background:var(--warn)}.pwmeter i.on3{background:#8bc34a}.pwmeter i.on4{background:var(--ok)}
+.pwlabel{font-size:13px;margin:2px 0 8px}
+.bannerwarn{background:rgba(255,176,32,.12);border:1px solid var(--warn);border-radius:12px;padding:14px 16px;margin-bottom:14px}
+.bannerwarn b{color:var(--warn)}
 input[type=text],input[type=email],input[type=password]{width:100%;padding:12px;border-radius:8px;border:1px solid var(--line);background:var(--input-bg);color:var(--text);font-size:16px;margin:6px 0 10px}
 input:focus{outline:2px solid var(--accent);outline-offset:1px}
 .check{display:flex;gap:8px;align-items:flex-start;font-size:14px;margin:8px 0}
@@ -328,30 +338,64 @@ async function initGoogle(){
   }catch{ box.innerHTML=""; }
 }
 function setLangSilent(l){ LANG=l==="en"?"en":"id"; localStorage.setItem("siap_lang",LANG); }
+const EYE_ON='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+const EYE_OFF='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.6 10.6 0 0 1 12 19c-7 0-11-7-11-7a17.6 17.6 0 0 1 4.06-4.94M9.9 4.24A9.5 9.5 0 0 1 12 5c7 0 11 7 11 7a17.7 17.7 0 0 1-2.16 3.19M14.12 14.12A3 3 0 1 1 9.88 9.88"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
+function pwField(id,ph,ac){ return `<div class="pwwrap"><input type="password" id="${id}" placeholder="${ph||"••••••••"}" autocomplete="${ac||"current-password"}"><button type="button" class="eye" data-eye="${id}" aria-label="Lihat kata sandi">${EYE_OFF}</button></div>`; }
+function bindEyes(){ document.querySelectorAll("[data-eye]").forEach(b=>{ b.onclick=()=>{ const i=$(b.dataset.eye); const show=i.type==="password"; i.type=show?"text":"password"; b.innerHTML=show?EYE_ON:EYE_OFF; i.focus(); }; }); }
+function pwScore(pw){ let sc=0; if(pw.length>=8)sc++; if(pw.length>=12)sc++; if(/[a-z]/.test(pw)&&/[A-Z]/.test(pw))sc++; if(/\d/.test(pw))sc++; if(/[^A-Za-z0-9]/.test(pw))sc++; return Math.min(4,Math.max(0,sc-1)); }
+function bindStrength(id,mid){ const i=$(id),m=$(mid); if(!i||!m)return; const labels=["Sangat lemah","Lemah","Sedang","Kuat","Sangat kuat"]; const draw=()=>{ const sc=pwScore(i.value); m.innerHTML=[1,2,3,4].map(n=>`<i class="${n<=sc?"on"+sc:""}"></i>`).join(""); const l=$(mid+"L"); if(l){ l.textContent=i.value?("Kekuatan kata sandi: "+labels[sc]+(sc<4?". Tambahkan huruf besar, angka, atau simbol agar lebih kuat.":".")):""; l.style.color=sc<=1?"var(--bad)":sc===2?"var(--warn)":"var(--ok)"; } }; i.addEventListener("input",draw); draw(); }
+async function hibpCount(pw){ try{ const buf=await crypto.subtle.digest("SHA-1",new TextEncoder().encode(pw)); const hex=[...new Uint8Array(buf)].map(b=>b.toString(16).padStart(2,"0")).join("").toUpperCase(); const r=await fetch("https://api.pwnedpasswords.com/range/"+hex.slice(0,5)); if(!r.ok) return 0; const txt=await r.text(); for(const line of txt.split("\n")){ const [suf,cnt]=line.trim().split(":"); if(suf===hex.slice(5)) return parseInt(cnt)||0; } return 0; }catch{ return 0; } }
+async function assertPwOk(pw){ if(pwScore(pw)<2) throw new Error("Kata sandi terlalu lemah. Pakai minimal 8 karakter dengan campuran huruf dan angka."); const c=await hibpCount(pw); if(c>0) throw new Error("Kata sandi ini pernah bocor "+c.toLocaleString("id-ID")+" kali di internet. Demi keamanan, pilih kata sandi lain."); }
+let tsWidgetId=null;
+async function initTurnstile(){ const box=$("tsBox"); if(!box)return; try{ const cfg=await api("/api/config"); if(!cfg.turnstileSiteKey){ box.innerHTML=""; return; } const render=()=>{ tsWidgetId=turnstile.render(box,{sitekey:cfg.turnstileSiteKey,theme:document.documentElement.dataset.theme}); }; if(window.turnstile) render(); else { const s=document.createElement("script"); s.src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit"; s.async=true; s.onload=render; document.head.appendChild(s); } }catch{ box.innerHTML=""; } }
+function tsToken(){ try{ return tsWidgetId!==null?turnstile.getResponse(tsWidgetId)||"":""; }catch{ return ""; } }
+function viewPeriksaEmail(){
+  app.innerHTML=`<div class="card" style="max-width:460px;margin:24px auto;text-align:center">
+  <div style="font-size:44px;color:var(--ok)">${ic("check")}</div>
+  <h2>Periksa emailmu</h2>
+  <p class="muted">Kami mengirim tautan konfirmasi ke <b>${esc(me?me.email:"emailmu")}</b>. Ketuk tautan itu untuk mengaktifkan akunmu sepenuhnya. Tautan berlaku 24 jam.</p>
+  ${errBox("err")}<p class="okmsg" id="ok"></p>
+  <button id="resend">Kirim ulang email konfirmasi</button>
+  <div style="height:8px"></div><a class="btn ghost" href="#/dasbor">Lanjut ke Dasbor</a>
+  <p class="muted">Tidak menerima email? Periksa folder spam.</p></div>`;
+  $("resend").onclick=async()=>{ setErr("err",""); try{ await api("/api/auth/resend-verify",{method:"POST"}); $("ok").textContent="Email konfirmasi sudah dikirim ulang."; }catch(e){ setErr("err",e.message);} };
+}
+async function viewVerifikasi(){
+  const q=new URLSearchParams(location.hash.split("?")[1]||"");
+  const tk=q.get("token")||"";
+  app.innerHTML=`<div class="card" style="max-width:460px;margin:24px auto;text-align:center"><h2>Mengonfirmasi email…</h2><div class="skel" style="height:60px"></div></div>`;
+  try{ const d=await api("/api/auth/verify",{method:"POST",body:{token:tk}}); if(me){ try{ me=(await api("/api/auth/me")).user; }catch{} }
+    app.innerHTML=`<div class="card" style="max-width:460px;margin:24px auto;text-align:center"><div style="font-size:44px;color:var(--ok)">${ic("check")}</div><h2>Email terkonfirmasi</h2><p class="muted">${d.changed?"Alamat email akunmu sudah diganti dan terkonfirmasi.":"Akunmu aktif sepenuhnya. Terima kasih sudah mengonfirmasi."}</p><a class="btn" href="${me?"#/dasbor":"#/masuk"}">${me?"Ke Dasbor":"Masuk"}</a></div>`;
+  }catch(e){ app.innerHTML=`<div class="card" style="max-width:460px;margin:24px auto;text-align:center"><h2>Konfirmasi gagal</h2><p class="err">${esc(e.message)}</p><a class="btn ghost" href="#/akun">Minta tautan baru di Akun Saya</a></div>`; }
+}
 function viewMasuk(){
   app.innerHTML=`<div class="card" style="max-width:460px;margin:24px auto">
   <h2 style="margin-top:0">${t("masukJudul")}</h2>
   <div id="googleBox"></div>
   <label>Email</label><input type="email" id="email" placeholder="nama@email.com">
-  <label>Kata sandi</label><input type="password" id="pw" placeholder="••••••••">
+  <label>Kata sandi</label>${pwField("pw")}
   <p><a href="#/lupa" style="color:var(--ok)">Lupa kata sandi?</a></p>
+  <div id="tsBox" style="margin:8px 0"></div>
   ${errBox("err")}
   <button id="go">Masuk</button>
   <p class="muted">Belum punya akun? <a href="#/daftar" style="color:var(--ok)">Daftar</a></p></div>`;
-  initGoogle();
-  $("go").onclick=async()=>{ setErr("err",""); try{ let d=await api("/api/auth/login",{method:"POST",body:{email:$("email").value,password:$("pw").value}}); if(d.need2fa){ const code=prompt("Masukkan kode 2FA 6 digit dari aplikasi autentikator:"); if(!code) throw new Error("Kode 2FA diperlukan."); d=await api("/api/auth/login",{method:"POST",body:{email:$("email").value,password:$("pw").value,code}}); } token=d.token; localStorage.setItem("siap_token",token); me=d.user; location.hash="#/dasbor"; }catch(e){ setErr("err",e.message);} };
+  initGoogle(); bindEyes(); initTurnstile();
+  $("go").onclick=async()=>{ setErr("err",""); try{ let d=await api("/api/auth/login",{method:"POST",body:{email:$("email").value,password:$("pw").value,turnstileToken:tsToken()}}); if(d.need2fa){ const code=prompt("Masukkan kode 2FA 6 digit dari aplikasi autentikator:"); if(!code) throw new Error("Kode 2FA diperlukan."); d=await api("/api/auth/login",{method:"POST",body:{email:$("email").value,password:$("pw").value,code,turnstileToken:tsToken()}}); } token=d.token; localStorage.setItem("siap_token",token); me=d.user; location.hash="#/dasbor"; }catch(e){ setErr("err",e.message);} };
 }
 function viewDaftar(){
   app.innerHTML=`<div class="card" style="max-width:460px;margin:24px auto">
   <h2 style="margin-top:0">Buat akun baru</h2>
   <label>Nama</label><input type="text" id="name" placeholder="Nama lengkap">
   <label>Email</label><input type="email" id="email" placeholder="nama@email.com">
-  <label>Kata sandi</label><input type="password" id="pw" placeholder="Minimal 8 karakter">
-  <label>Ulangi kata sandi</label><input type="password" id="pw2" placeholder="••••••••">
+  <label>Kata sandi</label>${pwField("pw","Minimal 8 karakter","new-password")}
+  <div class="pwmeter" id="meter"></div><p class="pwlabel" id="meterL"></p>
+  <label>Ulangi kata sandi</label>${pwField("pw2","","new-password")}
+  <div id="tsBox" style="margin:8px 0"></div>
   ${errBox("err")}
   <button id="go">Daftar</button>
   <p class="muted">Sudah punya akun? <a href="#/masuk" style="color:var(--ok)">Masuk</a></p></div>`;
-  $("go").onclick=async()=>{ setErr("err",""); if($("pw").value!==$("pw2").value) return setErr("err","Kata sandi tidak sama."); try{ const d=await api("/api/auth/register",{method:"POST",body:{name:$("name").value,email:$("email").value,password:$("pw").value}}); token=d.token; localStorage.setItem("siap_token",token); me=d.user; location.hash="#/dasbor"; }catch(e){ setErr("err",e.message);} };
+  bindEyes(); bindStrength("pw","meter"); initTurnstile();
+  $("go").onclick=async()=>{ setErr("err",""); if($("pw").value!==$("pw2").value) return setErr("err","Kata sandi tidak sama."); try{ await assertPwOk($("pw").value); const d=await api("/api/auth/register",{method:"POST",body:{name:$("name").value,email:$("email").value,password:$("pw").value,turnstileToken:tsToken()}}); token=d.token; localStorage.setItem("siap_token",token); me=d.user; location.hash="#/periksa-email"; }catch(e){ setErr("err",e.message);} };
 }
 function viewLupa(){
   app.innerHTML=`<div class="card" style="max-width:460px;margin:24px auto">
@@ -368,12 +412,14 @@ function viewReset(){
   const tk=q.get("token")||"";
   app.innerHTML=`<div class="card" style="max-width:460px;margin:24px auto">
   <h2 style="margin-top:0">Buat kata sandi baru</h2>
-  <label>Kata sandi baru</label><input type="password" id="pw" placeholder="Minimal 8 karakter">
-  <label>Ulangi kata sandi baru</label><input type="password" id="pw2" placeholder="••••••••">
+  <label>Kata sandi baru</label>${pwField("pw","Minimal 8 karakter","new-password")}
+  <div class="pwmeter" id="meter"></div><p class="pwlabel" id="meterL"></p>
+  <label>Ulangi kata sandi baru</label>${pwField("pw2","","new-password")}
   ${errBox("err")}
   <button id="go">Simpan kata sandi baru</button>
   <p class="muted">Setelah disimpan, kamu diarahkan ke halaman Masuk.</p></div>`;
-  $("go").onclick=async()=>{ setErr("err",""); if($("pw").value!==$("pw2").value) return setErr("err","Kata sandi tidak sama."); try{ await api("/api/auth/reset",{method:"POST",body:{token:tk,password:$("pw").value}}); location.hash="#/masuk"; }catch(e){ setErr("err",e.message);} };
+  bindEyes(); bindStrength("pw","meter");
+  $("go").onclick=async()=>{ setErr("err",""); if($("pw").value!==$("pw2").value) return setErr("err","Kata sandi tidak sama."); try{ await assertPwOk($("pw").value); await api("/api/auth/reset",{method:"POST",body:{token:tk,password:$("pw").value}}); location.hash="#/masuk"; }catch(e){ setErr("err",e.message);} };
 }
 function trendSvg(points){
   if(!points||points.length<2) return `<p class="muted">Belum cukup data tren. Periksa situs yang sama beberapa kali untuk melihat tren skornya.</p>`;
@@ -402,6 +448,7 @@ async function viewDasbor(){
     const total=scans.length;
     const scoreColor=s=>s>=90?"var(--ok)":s>=70?"var(--warn)":"var(--bad)";
     $("dash").innerHTML=`
+    ${me.emailVerified===false?`<div class="bannerwarn"><b>Email belum terkonfirmasi.</b> Konfirmasi emailmu agar akun aman dan reset kata sandi bisa dipakai. <button id="resendV" class="ghost" style="margin-left:8px">Kirim tautan konfirmasi</button><p class="okmsg" id="okV"></p></div>`:""}
     <div class="kpis">
       <div class="kpi"><div class="kl">Skor terakhir</div><div class="kv" style="color:${d.latest?scoreColor(d.latest.score):"var(--muted)"}">${d.latest?d.latest.score+" · "+esc(d.latest.grade):"—"}</div><div class="ks">${d.latest?esc(d.latest.host):"belum ada pemeriksaan"}</div></div>
       <div class="kpi"><div class="kl">Temuan tingkat tinggi</div><div class="kv" style="color:${d.counts.tinggi?"var(--bad)":"var(--ok)"}">${d.latest?d.counts.tinggi:"—"}</div><div class="ks">${d.counts.tinggi?"perlu segera diperbaiki":"tidak ada yang mendesak"}</div></div>
@@ -418,6 +465,7 @@ async function viewDasbor(){
       ${scans.slice(0,5).map(s=>`<a href="#/hasil?id=${s.id}"><span><b>${esc(s.host)}</b><br><span class="muted">${new Date(s.scannedAt).toLocaleString("id-ID")}</span></span><span class="rs" style="color:${scoreColor(s.score)}">${s.score} · ${esc(s.grade)}</span></a>`).join("")}
       ${total>5?`<p class="muted"><a href="#/riwayat" style="color:var(--ok)">Lihat semua riwayat</a></p>`:""}
     </div>`:`<div class="card"><h3 style="margin-top:0">Belum ada pemeriksaan</h3><p class="muted">Periksa situs pertamamu untuk melihat skor, tren, dan temuannya di sini.</p><a class="btn" href="#/periksa">Periksa Situs</a></div>`}`;
+    const rv=$("resendV"); if(rv) rv.onclick=async()=>{ try{ await api("/api/auth/resend-verify",{method:"POST"}); $("okV").textContent="Tautan konfirmasi sudah dikirim. Periksa emailmu."; }catch(e){ $("okV").textContent=e.message; } };
     loadNotifs();
   }catch(e){ $("dash").innerHTML=`<p class="err">${esc(e.message)}</p>`; }
 }
@@ -570,7 +618,9 @@ function viewAkun(){
   app.innerHTML=`<h2>Akun Saya</h2>
   <div class="card"><div class="t">${esc(me.name)}</div><div class="muted">${esc(me.email)} · Paket ${esc(me.plan)}</div></div>
   <div class="card"><h3 style="margin-top:0">Ubah nama</h3><input type="text" id="name" value="${esc(me.name)}">${errBox("e1")}<button id="saveName">Simpan nama</button></div>
-  <div class="card"><h3 style="margin-top:0">Ganti kata sandi</h3><label>Kata sandi lama</label><input type="password" id="old"><label>Kata sandi baru</label><input type="password" id="new">${errBox("e2")}<p class="okmsg" id="ok2"></p><button id="savePw">Ganti kata sandi</button></div>
+  <div class="card"><h3 style="margin-top:0">Email</h3><p class="muted">${esc(me.email)} · ${me.emailVerified===false?'<b style="color:var(--warn)">Belum terkonfirmasi</b>':'<b style="color:var(--ok)">Terkonfirmasi</b>'}</p>${me.emailVerified===false?'<button id="resendV2">Kirim tautan konfirmasi</button><p class="okmsg" id="okV2"></p>':""}<label>Email baru</label><input type="email" id="newEmail" placeholder="nama@email.com"><label>Kata sandi (untuk konfirmasi)</label>${pwField("pwEmail")}${errBox("e5")}<p class="okmsg" id="ok5"></p><button id="saveEmail" class="ghost">Ganti email</button><p class="muted">Tautan konfirmasi dikirim ke email baru; email lama diberi tahu.</p></div>
+  <div class="card"><h3 style="margin-top:0">Ganti kata sandi</h3><label>Kata sandi lama</label>${pwField("old")}<label>Kata sandi baru</label>${pwField("new","","new-password")}<div class="pwmeter" id="meter"></div><p class="pwlabel" id="meterL"></p>${errBox("e2")}<p class="okmsg" id="ok2"></p><button id="savePw">Ganti kata sandi</button><p class="muted">Perangkat lain akan dikeluarkan setelah kata sandi diganti.</p></div>
+  <div class="card"><h3 style="margin-top:0">Perangkat &amp; sesi</h3><div id="sessBox"><div class="skel" style="height:70px"></div></div><div style="height:8px"></div><button id="revokeOthers" class="ghost">Keluarkan dari semua perangkat lain</button><p class="okmsg" id="okSess"></p></div>
   <div class="card"><h3 style="margin-top:0">${t("bahasa")}</h3><div class="themeopts"><button class="ghost" data-langopt="id">Bahasa Indonesia</button><button class="ghost" data-langopt="en">English</button></div></div>
   <div class="card"><h3 style="margin-top:0">${t("kunciApi")}</h3><p class="muted">${LANG==="en"?"Use the API to scan sites from your own system: POST /api/v1/scan with header X-API-Key.":"Pakai API untuk memeriksa situs dari sistemmu: POST /api/v1/scan dengan header X-API-Key."}</p><div id="apiKeyBox"></div></div>
   <div class="card"><h3 style="margin-top:0">${t("tim")}</h3><p class="muted">${LANG==="en"?"Share scans with your team and manage member roles.":"Berbagi pemeriksaan dengan tim dan atur peran anggota."}</p><a class="btn ghost" href="#/tim">${t("tim")}</a></div>
@@ -588,7 +638,13 @@ function viewAkun(){
   renderTwoFA();
   $("btnExport").onclick=async()=>{ try{ const d=await api("/api/auth/export"); download("siap-aman-data-saya.json",JSON.stringify(d,null,2),"application/json"); }catch(e){ alert(e.message);} };
   $("saveName").onclick=async()=>{ try{ const d=await api("/api/auth/profile",{method:"POST",body:{name:$("name").value}}); me=d.user; viewAkun(); }catch(e){ setErr("e1",e.message);} };
-  $("savePw").onclick=async()=>{ setErr("e2",""); try{ await api("/api/auth/change-password",{method:"POST",body:{oldPassword:$("old").value,newPassword:$("new").value}}); $("ok2").textContent="Kata sandi berhasil diganti."; }catch(e){ setErr("e2",e.message);} };
+  bindEyes(); bindStrength("new","meter");
+  const loadSess=async()=>{ try{ const d=await api("/api/auth/sessions"); $("sessBox").innerHTML=d.sessions.map(s=>`<div class="row"><div class="t">${esc(s.device)}${s.current?' <span class="st-lolos">(perangkat ini)</span>':""}<br><span class="muted">Masuk ${new Date(s.createdAt).toLocaleString("id-ID")} · aktif ${new Date(s.lastSeenAt).toLocaleString("id-ID")}</span></div>${s.current?"":`<button class="ghost" data-revoke="${s.id}">Keluarkan</button>`}</div>`).join("")||'<p class="muted">Tidak ada sesi aktif.</p>'; document.querySelectorAll("[data-revoke]").forEach(b=>b.onclick=async()=>{ await api("/api/auth/sessions/"+b.dataset.revoke,{method:"DELETE"}); loadSess(); }); }catch(e){ $("sessBox").innerHTML=`<p class="err">${esc(e.message)}</p>`; } };
+  loadSess();
+  $("revokeOthers").onclick=async()=>{ await api("/api/auth/sessions/revoke-others",{method:"POST"}); $("okSess").textContent="Perangkat lain sudah dikeluarkan."; loadSess(); };
+  const rv=$("resendV2"); if(rv) rv.onclick=async()=>{ try{ await api("/api/auth/resend-verify",{method:"POST"}); $("okV2").textContent="Tautan konfirmasi sudah dikirim. Periksa emailmu."; }catch(e){ alert(e.message);} };
+  $("saveEmail").onclick=async()=>{ setErr("e5",""); try{ await api("/api/auth/change-email",{method:"POST",body:{newEmail:$("newEmail").value,password:$("pwEmail").value}}); $("ok5").textContent="Tautan konfirmasi dikirim ke email baru. Ketuk tautan itu untuk menyelesaikan."; }catch(e){ setErr("e5",e.message);} };
+  $("savePw").onclick=async()=>{ setErr("e2",""); try{ await assertPwOk($("new").value); await api("/api/auth/change-password",{method:"POST",body:{oldPassword:$("old").value,newPassword:$("new").value}}); $("ok2").textContent="Kata sandi berhasil diganti. Perangkat lain dikeluarkan."; loadSess(); }catch(e){ setErr("e2",e.message);} };
   $("del").onclick=async()=>{ if(!confirm("Hapus akun dan semua datamu? Tindakan ini tidak bisa dibatalkan."))return; await api("/api/auth/delete-account",{method:"POST"}); token=""; localStorage.removeItem("siap_token"); me=null; location.hash="#/"; };
 }
 $("logoutNo").onclick=()=>$("logoutModal").classList.remove("open");
@@ -611,6 +667,8 @@ async function route(){
   if(path==="/daftar") return viewDaftar();
   if(path==="/lupa") return viewLupa();
   if(path==="/reset") return viewReset();
+  if(path==="/periksa-email") return viewPeriksaEmail();
+  if(path==="/verifikasi") return viewVerifikasi();
   if(path==="/dasbor") return viewDasbor();
   if(path==="/periksa") return viewPeriksa();
   if(path==="/melacak") return viewMelacak();
