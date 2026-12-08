@@ -411,7 +411,7 @@ function viewMasuk(){
   <button id="go">${t("masuk")}</button>
   <p class="muted">${t("belumAkun")} <a href="#/daftar" style="color:var(--ok)">${t("daftar")}</a></p></div>`;
   initGoogle(); bindEyes(); initTurnstile();
-  $("go").onclick=async()=>{ setErr("err",""); try{ let d=await api("/api/auth/login",{method:"POST",body:{email:$("email").value,password:$("pw").value,turnstileToken:tsToken()}}); if(d.need2fa){ const code=prompt(L("Masukkan kode 2FA 6 digit dari aplikasi autentikator:","Enter the 6-digit 2FA code from your authenticator app:")); if(!code) throw new Error(L("Kode 2FA diperlukan.","2FA code required.")); d=await api("/api/auth/login",{method:"POST",body:{email:$("email").value,password:$("pw").value,code,turnstileToken:tsToken()}}); } token=<redacted>; localStorage.setItem("siap_token",token); me=d.user; location.hash="#/dasbor"; }catch(e){ setErr("err",e.message);} };
+  $("go").onclick=async()=>{ setErr("err",""); try{ let d=await api("/api/auth/login",{method:"POST",body:{email:$("email").value,password:$("pw").value,turnstileToken:tsToken()}}); if(d.need2fa){ const code=prompt(L("Masukkan kode 2FA 6 digit dari aplikasi autentikator:","Enter the 6-digit 2FA code from your authenticator app:")); if(!code) throw new Error(L("Kode 2FA diperlukan.","2FA code required.")); d=await api("/api/auth/login",{method:"POST",body:{email:$("email").value,password:$("pw").value,code,turnstileToken:tsToken()}}); } token=d.token; localStorage.setItem("siap_token",token); me=d.user; location.hash="#/dasbor"; }catch(e){ setErr("err",e.message);} };
 }
 function viewDaftar(){
   app.innerHTML=`<div class="card" style="max-width:460px;margin:24px auto">
@@ -426,7 +426,7 @@ function viewDaftar(){
   <button id="go">${t("daftar")}</button>
   <p class="muted">${t("sudahAkun")} <a href="#/masuk" style="color:var(--ok)">${t("masuk")}</a></p></div>`;
   bindEyes(); bindStrength("pw","meter"); initTurnstile();
-  $("go").onclick=async()=>{ setErr("err",""); if($("pw").value!==$("pw2").value) return setErr("err",L("Kata sandi tidak sama.","Passwords do not match.")); try{ await assertPwOk($("pw").value); const d=await api("/api/auth/register",{method:"POST",body:{name:$("name").value,email:$("email").value,password:$("pw").value,turnstileToken:tsToken()}}); token=<redacted>; localStorage.setItem("siap_token",token); me=d.user; location.hash="#/periksa-email"; }catch(e){ setErr("err",e.message);} };
+  $("go").onclick=async()=>{ setErr("err",""); if($("pw").value!==$("pw2").value) return setErr("err",L("Kata sandi tidak sama.","Passwords do not match.")); try{ await assertPwOk($("pw").value); const d=await api("/api/auth/register",{method:"POST",body:{name:$("name").value,email:$("email").value,password:$("pw").value,turnstileToken:tsToken()}}); token=d.token; localStorage.setItem("siap_token",token); me=d.user; location.hash="#/periksa-email"; }catch(e){ setErr("err",e.message);} };
 }
 function viewLupa(){
   app.innerHTML=`<div class="card" style="max-width:460px;margin:24px auto">
