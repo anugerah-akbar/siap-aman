@@ -7,6 +7,7 @@
 const http = require("http");
 const https = require("https");
 const tls = require("tls");
+const dns = require("dns").promises;
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
@@ -165,6 +166,31 @@ function requestRaw(urlStr, { maxRedirects = 5 } = {}) {
     step(maxRedirects);
   });
 }
+
+function req2(urlStr, { method = "GET", headers = {}, follow = true, bodyCap = 262144, timeout = 10000 } = {}) {
+  return new Promise((resolve) => {
+    let current = urlStr; let left = follow ? 4 : 0;
+    const step = () => {
+      let u; try { u = new URL(current); } catch { return resolve({ error: "URL tidak valid" }); }
+      const lib = u.protocol === "https:" ? https : http;
+      const req = lib.request(u, { method, timeout, headers: Object.assign({ "User-Agent": "SIAP-Aman/2.0" }, headers) }, (res) => {
+        const loc = res.headers.location;
+        if (loc && [301, 302, 303, 307, 308].includes(res.statusCode) && left > 0) { res.resume(); left--; current = new URL(loc, u).toString(); return step(); }
+        let body = ""; let size = 0;
+        res.on("data", (c) => { size += c.length; if (size <= bodyCap) body += c.toString("utf8"); else req.destroy(); });
+        res.on("end", () => resolve({ status: res.statusCode, headers: res.headers, body, finalUrl: current }));
+        res.on("error", () => resolve({ status: res.statusCode, headers: res.headers, body, finalUrl: current }));
+      });
+      req.on("timeout", () => { req.destroy(); resolve({ error: "Waktu habis" }); });
+      req.on("error", (e) => resolve({ error: e.message }));
+      req.end();
+    };
+    step();
+  });
+}
+async function txtRecords(name) {
+  try { const r = await dns.resolveTxt(name); return r.map((parts) => parts.join("")); } catch { return []; }
+}
 function certInfo(hostname) {
   return new Promise((resolve) => {
     let done = false;
@@ -191,7 +217,7 @@ function certInfo(hostname) {
     socket.on("error", () => fallback());
   });
 }
-const OWASP = { https: "A02:2021 — Cryptographic Failures", redirect: "A02:2021 — Cryptographic Failures", tls: "A02:2021 — Cryptographic Failures", tlsold: "A02:2021 — Cryptographic Failures", tlscipher: "A02:2021 — Cryptographic Failures", hsts: "A05:2021 — Security Misconfiguration", csp: "A03:2021 — Injection", clickjacking: "A05:2021 — Security Misconfiguration", xcto: "A05:2021 — Security Misconfiguration", referrer: "A05:2021 — Security Misconfiguration", permissions: "A05:2021 — Security Misconfiguration", techleak: "A05:2021 — Security Misconfiguration", cookie: "A07:2021 — Identification and Authentication Failures", securitytxt: "A05:2021 — Security Misconfiguration" };
+const OWASP = { https: "A02:2021 — Cryptographic Failures", redirect: "A02:2021 — Cryptographic Failures", tls: "A02:2021 — Cryptographic Failures", tlsold: "A02:2021 — Cryptographic Failures", tlscipher: "A02:2021 — Cryptographic Failures", hsts: "A05:2021 — Security Misconfiguration", csp: "A03:2021 — Injection", clickjacking: "A05:2021 — Security Misconfiguration", xcto: "A05:2021 — Security Misconfiguration", referrer: "A05:2021 — Security Misconfiguration", permissions: "A05:2021 — Security Misconfiguration", techleak: "A05:2021 — Security Misconfiguration", cookie: "A07:2021 — Identification and Authentication Failures", securitytxt: "A05:2021 — Security Misconfiguration", exposed: "A01:2021 — Broken Access Control", dirlist: "A05:2021 — Security Misconfiguration", subdomains: "A05:2021 — Security Misconfiguration", cms: "A06:2021 — Vulnerable and Outdated Components", emailauth: "A05:2021 — Security Misconfiguration", mixed: "A02:2021 — Cryptographic Failures", cors: "A05:2021 — Security Misconfiguration", methods: "A05:2021 — Security Misconfiguration", openredirect: "A01:2021 — Broken Access Control" };
 const finding = (id, title, status, severity, detail, impact, fix, evidence, en) => ({ id, title, status, severity, detail, impact, fix, evidence: evidence || "", owasp: OWASP[id] || "", titleEn: (en && en.title) || "", detailEn: (en && en.detail) || "", impactEn: (en && en.impact) || "", fixEn: (en && en.fix) || "", evidenceEn: (en && en.evidence) || "" });
 
 function tlsProbe(hostname, version) {
@@ -296,7 +322,96 @@ async function runScan(job) {
   if (!sec.error && sec.status === 200) findings.push(finding("securitytxt", "Berkas security.txt", "lolos", "-", "Berkas security.txt ditemukan.", "", "", "GET https://" + host + "/.well-known/security.txt\n→ 200", { title: "security.txt File", detail: "security.txt file found." }));
   else findings.push(finding("securitytxt", "Berkas security.txt", "gagal", "rendah", "Berkas security.txt tidak ditemukan.", "Peneliti keamanan tidak punya jalur kontak resmi untuk melaporkan temuan.", "Buat berkas /.well-known/security.txt berisi kontak tim keamanan.", "GET https://" + host + "/.well-known/security.txt\n→ " + (sec.error || sec.status), { title: "security.txt File", detail: "security.txt file not found.", impact: "Security researchers have no official contact channel to report findings.", fix: "Create /.well-known/security.txt with the security team contact." }));
 
-  setStep(5, "Menyusun laporan");
+
+  setStep(5, "Paparan & email");
+  const base = "https://" + host;
+  const home = await req2(base + (u.pathname || "/"));
+  const homeBody = home.body || "";
+  // Berkas sensitif terbuka (status saja; isi tidak dibaca)
+  const sensPaths = ["/.env", "/.env.bak", "/.git/config", "/.git/HEAD", "/.svn/entries", "/backup.zip", "/backup.sql", "/database.sql", "/db.sql", "/wp-config.php.bak", "/config.php.bak", "/phpinfo.php", "/info.php", "/.DS_Store"];
+  const exposedFound = [];
+  await Promise.all(sensPaths.map(async (pth) => {
+    let r = await req2(base + pth, { method: "HEAD", follow: false, timeout: 7000 });
+    if (r.error || [405, 501].includes(r.status)) r = await req2(base + pth, { follow: false, timeout: 7000, bodyCap: 0 });
+    if (r.status === 200) exposedFound.push(pth);
+  }));
+  if (exposedFound.length) findings.push(finding("exposed", "Berkas Sensitif Terbuka", "gagal", "tinggi", "Berkas sensitif bisa diakses publik: " + exposedFound.join(", ") + ".", "Berkas seperti .env dan .git berisi kata sandi database dan kode sumber; penyerang bisa mengambil alih situs.", "Hapus berkas tersebut dari folder publik dan blokir akses ke berkas tersembunyi (dotfiles) di server.", exposedFound.map((x) => "HEAD " + base + x + "\n→ 200").join("\n"), { title: "Sensitive Files Exposed", detail: "Sensitive files are publicly accessible: " + exposedFound.join(", ") + ".", impact: "Files such as .env and .git contain database passwords and source code; attackers can take over the site.", fix: "Remove these files from the public folder and block access to dotfiles on the server." }));
+  else findings.push(finding("exposed", "Berkas Sensitif Terbuka", "lolos", "-", "Tidak ada berkas sensitif umum yang terbuka publik.", "", "", "Memeriksa " + sensPaths.length + " jalur sensitif umum → tidak ada yang berstatus 200.", { title: "Sensitive Files Exposed", detail: "No common sensitive files are publicly accessible.", evidence: "Checked " + sensPaths.length + " common sensitive paths → none returned 200." }));
+  if (cancelled()) return;
+  // Daftar direktori terbuka
+  const dirPaths = ["/uploads/", "/files/", "/backup/", "/images/", "/assets/"];
+  const dirFound = [];
+  await Promise.all(dirPaths.map(async (pth) => {
+    const r = await req2(base + pth, { timeout: 7000, bodyCap: 65536 });
+    if (r.status === 200 && /Index of \//i.test(r.body || "")) dirFound.push(pth);
+  }));
+  if (dirFound.length) findings.push(finding("dirlist", "Daftar Direktori Terbuka", "gagal", "sedang", "Isi folder bisa dilihat siapa pun: " + dirFound.join(", ") + ".", "Penyerang bisa memanen berkas, cadangan, dan dokumen yang tidak sengaja terunggah.", "Matikan directory listing (autoindex) di server dan letakkan index.html kosong di folder publik.", dirFound.map((x) => "GET " + base + x + "\n→ 200 (Index of /)").join("\n"), { title: "Directory Listing Open", detail: "Folder contents can be viewed by anyone: " + dirFound.join(", ") + ".", impact: "Attackers can harvest files, backups, and documents uploaded by accident.", fix: "Disable directory listing (autoindex) on the server and place an empty index.html in public folders." }));
+  else findings.push(finding("dirlist", "Daftar Direktori Terbuka", "lolos", "-", "Tidak ada folder umum yang menampilkan daftar isi.", "", "", "Memeriksa " + dirPaths.length + " folder umum → tidak ada daftar isi terbuka.", { title: "Directory Listing Open", detail: "No common folders expose a directory listing.", evidence: "Checked " + dirPaths.length + " common folders → no open listings." }));
+  if (cancelled()) return;
+  // Konten campuran
+  if ((home.finalUrl || "").startsWith("https://")) {
+    const mixedUrls = [...homeBody.matchAll(/(?:src|href|action)\s*=\s*["'](http:\/\/[^"']+)["']/gi)].map((m) => m[1]).filter((x) => !/w3\.org|schema\.org/.test(x));
+    if (mixedUrls.length) findings.push(finding("mixed", "Konten Campuran HTTP", "gagal", "sedang", "Halaman HTTPS memuat " + mixedUrls.length + " sumber daya lewat HTTP tidak aman.", "Sumber daya HTTP bisa diubah penyerang di tengah jalan meski halaman utama terenkripsi.", "Ganti semua alamat sumber daya menjadi HTTPS atau relatif protokol (//).", mixedUrls.slice(0, 6).join("\n"), { title: "Mixed HTTP Content", detail: "The HTTPS page loads " + mixedUrls.length + " resources over insecure HTTP.", impact: "HTTP resources can be altered by attackers in transit even though the main page is encrypted.", fix: "Change all resource URLs to HTTPS or protocol-relative (//)." }));
+    else findings.push(finding("mixed", "Konten Campuran HTTP", "lolos", "-", "Semua sumber daya halaman dimuat lewat HTTPS.", "", "", "Tidak ditemukan src/href http:// pada halaman utama.", { title: "Mixed HTTP Content", detail: "All page resources are loaded over HTTPS.", evidence: "No http:// src/href found on the homepage." }));
+  }
+  // Sidik jari CMS
+  const genM = /<meta[^>]+name=["']generator["'][^>]+content=["']([^"']+)["']/i.exec(homeBody);
+  let cmsName = ""; let cmsVer = "";
+  if (/wp-content|wp-includes/i.test(homeBody)) cmsName = "WordPress";
+  else if (/\/media\/system\/js|joomla/i.test(homeBody)) cmsName = "Joomla";
+  else if (/drupal/i.test(homeBody)) cmsName = "Drupal";
+  if (genM) { const g = genM[1]; const vm = /(\d+\.\d+(?:\.\d+)?)/.exec(g); if (!cmsName) cmsName = g.replace(/[\d.]+/g, "").trim(); cmsVer = vm ? vm[1] : ""; }
+  if (cmsName && cmsVer) findings.push(finding("cms", "Versi CMS Terbuka", "peringatan", "rendah", "Situs memakai " + cmsName + " versi " + cmsVer + " yang terbaca publik.", "Penyerang bisa mencocokkan versi dengan celah yang sudah diketahui publik.", "Sembunyikan meta generator dan selalu perbarui CMS beserta plugin/tema.", "Generator: " + (genM ? genM[1] : cmsName + " " + cmsVer), { title: "CMS Version Exposed", detail: "The site runs " + cmsName + " version " + cmsVer + ", readable by the public.", impact: "Attackers can match the version against publicly known flaws.", fix: "Hide the generator meta and always update the CMS, plugins, and themes.", evidence: "Generator: " + (genM ? genM[1] : cmsName + " " + cmsVer) }));
+  else if (cmsName) findings.push(finding("cms", "Sidik Jari CMS", "info", "-", "Situs terdeteksi memakai " + cmsName + " (versi tidak terbaca).", "CMS populer adalah target serangan otomatis; pembaruan rutin sangat penting.", "Pastikan CMS, plugin, dan tema selalu versi terbaru.", "Tanda " + cmsName + " ditemukan pada halaman utama.", { title: "CMS Fingerprint", detail: "The site appears to run " + cmsName + " (version not exposed).", impact: "Popular CMSs are targets of automated attacks; regular updates are essential.", fix: "Keep the CMS, plugins, and themes always up to date.", evidence: cmsName + " markers found on the homepage." }));
+  else findings.push(finding("cms", "Sidik Jari CMS", "info", "-", "Tidak terdeteksi CMS populer dari halaman utama.", "", "", "Tidak ditemukan tanda WordPress/Joomla/Drupal.", { title: "CMS Fingerprint", detail: "No popular CMS detected from the homepage.", evidence: "No WordPress/Joomla/Drupal markers found." }));
+  if (cancelled()) return;
+  // CORS
+  const corsR = await req2(base + (u.pathname || "/"), { headers: { Origin: "https://contoh-jahat.example" }, timeout: 7000, bodyCap: 0 });
+  const acao = (corsR.headers && corsR.headers["access-control-allow-origin"]) || "";
+  const acac = (corsR.headers && corsR.headers["access-control-allow-credentials"]) || "";
+  if (acao === "https://contoh-jahat.example" || (acao === "*" && /true/i.test(acac))) findings.push(finding("cors", "CORS Terlalu Longgar", "gagal", "sedang", "Server mengizinkan situs asing membaca respons (Access-Control-Allow-Origin: " + acao + (acac ? ", kredensial diizinkan" : "") + ").", "Situs jahat bisa membaca data pengunjung yang sedang masuk ke situs ini.", "Batasi Access-Control-Allow-Origin hanya ke domain tepercaya; jangan pantulkan Origin sembarang.", "Origin: https://contoh-jahat.example\n→ Access-Control-Allow-Origin: " + acao + "\n→ Access-Control-Allow-Credentials: " + (acac || "(tidak ada)"), { title: "CORS Too Permissive", detail: "The server lets foreign sites read responses (Access-Control-Allow-Origin: " + acao + (acac ? ", credentials allowed" : "") + ").", impact: "Malicious sites can read data of visitors logged in to this site.", fix: "Restrict Access-Control-Allow-Origin to trusted domains only; never reflect arbitrary Origin values.", evidence: "Origin: https://contoh-jahat.example\n→ Access-Control-Allow-Origin: " + acao + "\n→ Access-Control-Allow-Credentials: " + (acac || "(none)") }));
+  else if (acao === "*") findings.push(finding("cors", "CORS Terlalu Longgar", "peringatan", "rendah", "Access-Control-Allow-Origin: * (semua situs boleh membaca respons publik).", "Aman untuk data publik, berbahaya bila respons memuat data pengguna.", "Batasi ke domain tepercaya bila ada data pengguna pada respons.", "→ Access-Control-Allow-Origin: *", { title: "CORS Too Permissive", detail: "Access-Control-Allow-Origin: * (any site may read public responses).", impact: "Fine for public data, dangerous if responses contain user data.", fix: "Restrict to trusted domains if responses contain user data." }));
+  else findings.push(finding("cors", "CORS Terlalu Longgar", "lolos", "-", "Situs asing tidak diizinkan membaca respons.", "", "", "Origin uji tidak dipantulkan server.", { title: "CORS Too Permissive", detail: "Foreign sites are not allowed to read responses.", evidence: "The test Origin was not reflected by the server." }));
+  // Metode HTTP
+  const optR = await req2(base + (u.pathname || "/"), { method: "OPTIONS", timeout: 7000, bodyCap: 0 });
+  const allowH = ((optR.headers && (optR.headers.allow || optR.headers["access-control-allow-methods"])) || "").toUpperCase();
+  const badMethods = ["TRACE", "PUT", "DELETE", "CONNECT"].filter((m) => allowH.includes(m));
+  if (badMethods.length) findings.push(finding("methods", "Metode HTTP Berbahaya", "peringatan", "sedang", "Server mengizinkan metode: " + badMethods.join(", ") + ".", "TRACE bisa dipakai mencuri header; PUT/DELETE bisa mengubah atau menghapus berkas bila tidak dijaga.", "Matikan metode TRACE, PUT, DELETE, CONNECT kecuali benar-benar dibutuhkan.", "OPTIONS → Allow: " + (allowH || "-"), { title: "Dangerous HTTP Methods", detail: "The server allows methods: " + badMethods.join(", ") + ".", impact: "TRACE can be abused to steal headers; PUT/DELETE can modify or delete files if unguarded.", fix: "Disable TRACE, PUT, DELETE, CONNECT unless truly needed.", evidence: "OPTIONS → Allow: " + (allowH || "-") }));
+  else findings.push(finding("methods", "Metode HTTP Berbahaya", "lolos", "-", "Tidak ada metode berbahaya yang diizinkan.", "", "", "OPTIONS → Allow: " + (allowH || "(tidak diumumkan)"), { title: "Dangerous HTTP Methods", detail: "No dangerous methods are allowed.", evidence: "OPTIONS → Allow: " + (allowH || "(not advertised)") }));
+  if (cancelled()) return;
+  // Pengalihan terbuka
+  const redirParams = ["next", "redirect", "url", "return", "goto"];
+  let openRedir = "";
+  for (const prm of redirParams) {
+    const r = await req2(base + "/?" + prm + "=" + encodeURIComponent("https://example.com/"), { follow: false, timeout: 6000, bodyCap: 0 });
+    const loc = (r.headers && r.headers.location) || "";
+    if (/^https?:\/\/example\.com/i.test(loc)) { openRedir = prm; break; }
+  }
+  if (openRedir) findings.push(finding("openredirect", "Pengalihan Terbuka", "gagal", "sedang", "Parameter ?" + openRedir + "= bisa membelokkan pengunjung ke situs mana pun.", "Tautan resmi situsmu bisa dipakai penipu untuk mengarahkan korban ke situs palsu.", "Batasi tujuan pengalihan hanya ke jalur internal atau daftar domain tepercaya.", "GET /?" + openRedir + "=https://example.com/\n→ Location: https://example.com/", { title: "Open Redirect", detail: "The ?" + openRedir + "= parameter can send visitors to any site.", impact: "Your official links can be abused by scammers to send victims to fake sites.", fix: "Restrict redirect targets to internal paths or a trusted-domain list." }));
+  else findings.push(finding("openredirect", "Pengalihan Terbuka", "lolos", "-", "Parameter pengalihan umum tidak bisa dibelokkan ke luar.", "", "", "Menguji parameter: " + redirParams.join(", "), { title: "Open Redirect", detail: "Common redirect parameters cannot be bent to external sites.", evidence: "Tested parameters: " + redirParams.join(", ") }));
+  if (cancelled()) return;
+  // SPF & DMARC
+  const rootDomain = host.replace(/^www\./, "");
+  const [spfRecs, dmarcRecs] = await Promise.all([txtRecords(rootDomain), txtRecords("_dmarc." + rootDomain)]);
+  const spf = spfRecs.find((x) => /^v=spf1/i.test(x)) || "";
+  const dmarc = dmarcRecs.find((x) => /^v=DMARC1/i.test(x)) || "";
+  const dmarcPolicy = (/(?:^|;)\s*p=(\w+)/i.exec(dmarc) || [])[1] || "";
+  const evMail = "SPF: " + (spf || "(tidak ada)") + "\nDMARC: " + (dmarc || "(tidak ada)");
+  const evMailEn = "SPF: " + (spf || "(none)") + "\nDMARC: " + (dmarc || "(none)");
+  if (!spf && !dmarc) findings.push(finding("emailauth", "Perlindungan Email (SPF/DMARC)", "gagal", "sedang", "Domain tidak punya SPF maupun DMARC.", "Siapa pun bisa mengirim email palsu mengatasnamakan domainmu (spoofing) untuk penipuan.", "Pasang SPF (v=spf1 ... -all) dan DMARC (v=DMARC1; p=reject) pada DNS domain.", evMail, { title: "Email Protection (SPF/DMARC)", detail: "The domain has neither SPF nor DMARC.", impact: "Anyone can send fake email impersonating your domain (spoofing) for fraud.", fix: "Publish SPF (v=spf1 ... -all) and DMARC (v=DMARC1; p=reject) in the domain DNS.", evidence: evMailEn }));
+  else if (!spf || !dmarc) findings.push(finding("emailauth", "Perlindungan Email (SPF/DMARC)", "peringatan", "rendah", "Perlindungan email belum lengkap: " + (!spf ? "SPF tidak ada" : "DMARC tidak ada") + ".", "Email palsu atas nama domainmu lebih mudah lolos ke kotak masuk korban.", "Lengkapi keduanya: SPF dan DMARC p=reject.", evMail, { title: "Email Protection (SPF/DMARC)", detail: "Email protection is incomplete: " + (!spf ? "SPF missing" : "DMARC missing") + ".", impact: "Fake email using your domain reaches victims' inboxes more easily.", fix: "Complete both: SPF and DMARC p=reject.", evidence: evMailEn }));
+  else if (/^none$/i.test(dmarcPolicy)) findings.push(finding("emailauth", "Perlindungan Email (SPF/DMARC)", "peringatan", "rendah", "DMARC terpasang tetapi kebijakannya p=none (hanya memantau, tidak menolak).", "Email palsu tetap diterima; DMARC belum melindungi.", "Naikkan kebijakan DMARC ke p=quarantine lalu p=reject.", evMail, { title: "Email Protection (SPF/DMARC)", detail: "DMARC is published but its policy is p=none (monitoring only, not rejecting).", impact: "Fake email is still accepted; DMARC is not protecting yet.", fix: "Raise the DMARC policy to p=quarantine, then p=reject.", evidence: evMailEn }));
+  else findings.push(finding("emailauth", "Perlindungan Email (SPF/DMARC)", "lolos", "-", "SPF dan DMARC terpasang (kebijakan p=" + dmarcPolicy + ").", "", "", evMail, { title: "Email Protection (SPF/DMARC)", detail: "SPF and DMARC are published (policy p=" + dmarcPolicy + ").", evidence: evMailEn }));
+  if (cancelled()) return;
+  // Subdomain dari CT logs
+  const ctR = await req2("https://api.certspotter.com/v1/issuances?domain=" + encodeURIComponent(rootDomain) + "&include_subdomains=true&expand=dns_names", { timeout: 9000, bodyCap: 1048576 });
+  let subs = [];
+  try { const list = JSON.parse(ctR.body || "[]"); const set = new Set(); for (const it of list) for (const n of (it.dns_names || [])) { const nm = String(n).toLowerCase().replace(/^\*\./, ""); if (nm.endsWith(rootDomain) && nm !== rootDomain) set.add(nm); } subs = [...set].sort(); } catch { subs = []; }
+  if (subs.length) findings.push(finding("subdomains", "Subdomain Terlihat Publik", "info", "-", subs.length + " subdomain ditemukan dari catatan sertifikat publik.", "Setiap subdomain adalah pintu masuk tambahan; yang terlupakan sering jadi jalan bobol.", "Inventarisasi semua subdomain; matikan yang tidak dipakai dan perbarui yang aktif.", subs.slice(0, 12).join("\n") + (subs.length > 12 ? "\n… dan " + (subs.length - 12) + " lainnya" : ""), { title: "Publicly Visible Subdomains", detail: subs.length + " subdomains found in public certificate records.", impact: "Every subdomain is another entry point; forgotten ones are often the way in.", fix: "Inventory all subdomains; shut down unused ones and keep active ones updated.", evidence: subs.slice(0, 12).join("\n") + (subs.length > 12 ? "\n… and " + (subs.length - 12) + " more" : "") }));
+  else findings.push(finding("subdomains", "Subdomain Terlihat Publik", "info", "-", "Tidak ada subdomain yang ditemukan dari catatan sertifikat publik.", "", "", "Sumber: catatan transparansi sertifikat (CT logs).", { title: "Publicly Visible Subdomains", detail: "No subdomains found in public certificate records.", evidence: "Source: certificate transparency (CT) logs." }));
+  if (cancelled()) return;
+
+  setStep(6, "Menyusun laporan");
   const weights = { tinggi: 15, sedang: 8, rendah: 4 };
   let score = 100;
   for (const f of findings) {
@@ -321,7 +436,7 @@ async function runScan(job) {
 }
 function reportTextEn(r) {
   const sevEn = { tinggi: "HIGH", sedang: "MEDIUM", rendah: "LOW" };
-  const lines = ["WEB SECURITY FINDINGS REPORT — SIAP Aman", "Site: " + r.target, "Scan date: " + r.scannedAt, "Security score: " + r.score + "/100 (grade " + r.grade + ")", "", "FINDINGS:"];
+  const lines = ["WEB SECURITY FINDINGS REPORT — SIAP Aman", "Site: " + r.target, "Scan date: " + r.scannedAt, "Standard-layer score: " + r.score + "/100 (grade " + r.grade + ")", "Layer checked: standard (surface). A poor standard layer means deeper layers are almost certainly worse; a good score means a tidy foundation, not a guarantee against deep flaws.", "", "FINDINGS:"];
   for (const f of r.findings.filter((x) => x.status === "gagal" || x.status === "peringatan")) {
     lines.push("- [" + (sevEn[f.severity] || f.severity.toUpperCase()) + "] " + (f.titleEn || f.title));
     lines.push("  Detail: " + (f.detailEn || f.detail));
@@ -340,7 +455,7 @@ function reportTextEn(r) {
   return lines.join("\n");
 }
 function reportText(r) {
-  const lines = ["LAPORAN TEMUAN KEAMANAN WEB — SIAP Aman", "Situs: " + r.target, "Tanggal pemeriksaan: " + r.scannedAt, "Skor keamanan: " + r.score + "/100 (nilai " + r.grade + ")", "", "TEMUAN:"];
+  const lines = ["LAPORAN TEMUAN KEAMANAN WEB — SIAP Aman", "Situs: " + r.target, "Tanggal pemeriksaan: " + r.scannedAt, "Skor lapisan standar: " + r.score + "/100 (nilai " + r.grade + ")", "Lapisan yang diperiksa: standar (permukaan). Lapisan standar yang buruk berarti lapisan dalam hampir pasti lebih buruk; skor bagus berarti fondasi rapi, bukan jaminan bebas celah dalam.", "", "TEMUAN:"];
   for (const f of r.findings.filter((x) => x.status === "gagal" || x.status === "peringatan")) {
     lines.push("- [" + f.severity.toUpperCase() + "] " + f.title);
     lines.push("  Detail: " + f.detail);
@@ -594,7 +709,7 @@ const server = http.createServer(async (req, res) => {
       const monthStart = new Date(); monthStart.setDate(1); monthStart.setHours(0, 0, 0, 0);
       const used = db.scans.filter((s) => s.userId === user.id && new Date(s.scannedAt) >= monthStart).length;
       if (planOf(user) === "gratis" && used >= 10) return sendJson(403, { error: "Batas paket Gratis bulan ini sudah tercapai (10 pemeriksaan). Naik ke Pro untuk tanpa batas." });
-      const job = { id: uid(), userId: user.id, target: String(url), status: "berjalan", steps: ["Koneksi HTTPS", "Pengalihan HTTP ke HTTPS", "Sertifikat TLS", "Header keamanan", "Cookie & security.txt", "Menyusun laporan"], stepIndex: 0, stepLabel: "Menyiapkan", percent: 0, cancelled: false, resultId: null };
+      const job = { id: uid(), userId: user.id, target: String(url), status: "berjalan", steps: ["Koneksi HTTPS", "Pengalihan HTTP ke HTTPS", "Sertifikat TLS", "Header keamanan", "Cookie & security.txt", "Paparan & email", "Menyusun laporan"], stepIndex: 0, stepLabel: "Menyiapkan", percent: 0, cancelled: false, resultId: null };
       scanJobs.set(job.id, job);
       runScan(job).then(() => { lastScanOkAt = nowIso(); }).catch((e) => { job.status = "gagal"; job.error = e.message; logError("/api/scan/start", e.message); });
       return sendJson(202, { jobId: job.id });
@@ -604,7 +719,7 @@ const server = http.createServer(async (req, res) => {
       const user = needAuth(); if (!user) return;
       const job = scanJobs.get(jobMatch[1]);
       if (!job || job.userId !== user.id) return sendJson(404, { error: "Pekerjaan pemeriksaan tidak ditemukan." });
-      const STEPS_EN = ["HTTPS Connection", "HTTP to HTTPS Redirect", "TLS Certificate", "Security Headers", "Cookies & security.txt", "Building report"];
+      const STEPS_EN = ["HTTPS Connection", "HTTP to HTTPS Redirect", "TLS Certificate", "Security Headers", "Cookies & security.txt", "Exposure & email", "Building report"];
       return sendJson(200, { status: job.status, percent: job.percent, stepIndex: job.stepIndex, stepLabel: job.stepLabel, stepLabelEn: job.status === "berjalan" && job.percent === 0 && job.stepIndex === 0 ? "Preparing" : (STEPS_EN[job.stepIndex] || job.stepLabel), steps: job.steps, stepsEn: STEPS_EN, resultId: job.resultId, error: job.error || null });
     }
     const cancelMatch = u.pathname.match(/^\/api\/scan\/job\/([a-z0-9]+)\/cancel$/);
@@ -644,10 +759,10 @@ const server = http.createServer(async (req, res) => {
     }
 
     // ---------- Konfigurasi publik & status ----------
-    if (u.pathname === "/api/config" && req.method === "GET") return sendJson(200, { googleClientId: process.env.GOOGLE_CLIENT_ID || "", turnstileSiteKey: process.env.TURNSTILE_SITE_KEY || "", version: "1.4.0" });
+    if (u.pathname === "/api/config" && req.method === "GET") return sendJson(200, { googleClientId: process.env.GOOGLE_CLIENT_ID || "", turnstileSiteKey: process.env.TURNSTILE_SITE_KEY || "", version: "1.5.0" });
     if (u.pathname === "/api/status" && req.method === "GET") {
       const recentErrors = db.errors.filter((e) => Date.now() - new Date(e.at).getTime() < 3600e3).length;
-      return sendJson(200, { app: "ok", scan: lastScanOkAt ? "ok" : "belum-ada-pemeriksaan", email: (process.env.BREVO_API_KEY || process.env.RESEND_API_KEY) ? "ok" : "mode-catatan", lastScanOkAt, errorsLastHour: recentErrors, checkedAt: nowIso(), version: "1.4.0" });
+      return sendJson(200, { app: "ok", scan: lastScanOkAt ? "ok" : "belum-ada-pemeriksaan", email: (process.env.BREVO_API_KEY || process.env.RESEND_API_KEY) ? "ok" : "mode-catatan", lastScanOkAt, errorsLastHour: recentErrors, checkedAt: nowIso(), version: "1.5.0" });
     }
     if (u.pathname === "/api/admin/errors" && req.method === "GET") {
       const user = needAuth(); if (!user) return;
@@ -701,7 +816,7 @@ const server = http.createServer(async (req, res) => {
       const monthStart = new Date(); monthStart.setDate(1); monthStart.setHours(0, 0, 0, 0);
       const used = db.scans.filter((x) => x.userId === user.id && new Date(x.scannedAt) >= monthStart).length;
       if (planOf(user) === "gratis" && used >= 10) return sendJson(403, { error: "Batas paket Gratis bulan ini tercapai." });
-      const job = { id: uid(), userId: user.id, target: String(url), status: "berjalan", steps: ["Koneksi HTTPS", "Pengalihan HTTP ke HTTPS", "Sertifikat TLS", "Header keamanan", "Cookie & security.txt", "Menyusun laporan"], stepIndex: 0, stepLabel: "Menyiapkan", percent: 0, cancelled: false, resultId: null };
+      const job = { id: uid(), userId: user.id, target: String(url), status: "berjalan", steps: ["Koneksi HTTPS", "Pengalihan HTTP ke HTTPS", "Sertifikat TLS", "Header keamanan", "Cookie & security.txt", "Paparan & email", "Menyusun laporan"], stepIndex: 0, stepLabel: "Menyiapkan", percent: 0, cancelled: false, resultId: null };
       await runScan(job);
       const res = db.scans.find((x) => x.id === job.resultId);
       if (!res) return sendJson(500, { error: "Pemeriksaan gagal." });
@@ -824,7 +939,7 @@ async function runScheduledScans() {
   const now = Date.now();
   for (const sch of db.schedules.filter((x) => x.active && new Date(x.nextRun).getTime() <= now)) {
     try {
-      const job = { id: uid(), userId: sch.userId, target: sch.target, status: "berjalan", percent: 0, stepIndex: 0, stepLabel: "Menyiapkan", steps: ["Koneksi HTTPS", "Pengalihan HTTP ke HTTPS", "Sertifikat TLS", "Header keamanan", "Cookie & security.txt", "Menyusun laporan"], cancelled: false };
+      const job = { id: uid(), userId: sch.userId, target: sch.target, status: "berjalan", percent: 0, stepIndex: 0, stepLabel: "Menyiapkan", steps: ["Koneksi HTTPS", "Pengalihan HTTP ke HTTPS", "Sertifikat TLS", "Header keamanan", "Cookie & security.txt", "Paparan & email", "Menyusun laporan"], cancelled: false };
       await runScan(job);
       const res = db.scans.find((x) => x.id === job.resultId);
       sch.lastRun = nowIso(); sch.lastScore = res ? res.score : null;
