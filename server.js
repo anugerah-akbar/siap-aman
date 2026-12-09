@@ -770,10 +770,12 @@ function programsPayload() {
 }
 
 // ---------- Server ----------
-const MIME = { ".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".json": "application/json", ".png": "image/png", ".webp": "image/webp", ".svg": "image/svg+xml" };
+const MIME = { ".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".json": "application/json", ".png": "image/png", ".webp": "image/webp", ".svg": "image/svg+xml", ".webmanifest": "application/manifest+json" };
 const server = http.createServer(async (req, res) => {
   res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
-  res.setHeader("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'self'");
+  res.setHeader("Content-Security-Policy", "default-src 'self'; script-src 'self' https://challenges.cloudflare.com https://accounts.google.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://api.pwnedpasswords.com https://accounts.google.com; frame-src https://challenges.cloudflare.com https://accounts.google.com; frame-ancestors 'self'; base-uri 'self'; form-action 'self'");
+  res.setHeader("Cross-Origin-Opener-Policy", "same-origin-allow-popups");
+  res.setHeader("Cross-Origin-Resource-Policy", "same-site");
   res.setHeader("X-Frame-Options", "SAMEORIGIN");
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
@@ -1017,10 +1019,10 @@ const server = http.createServer(async (req, res) => {
     }
 
     // ---------- Konfigurasi publik & status ----------
-    if (u.pathname === "/api/config" && req.method === "GET") return sendJson(200, { googleClientId: process.env.GOOGLE_CLIENT_ID || "", turnstileSiteKey: process.env.TURNSTILE_SITE_KEY || "", version: "1.7.1" });
+    if (u.pathname === "/api/config" && req.method === "GET") return sendJson(200, { googleClientId: process.env.GOOGLE_CLIENT_ID || "", turnstileSiteKey: process.env.TURNSTILE_SITE_KEY || "", version: "1.8.0" });
     if (u.pathname === "/api/status" && req.method === "GET") {
       const recentErrors = db.errors.filter((e) => Date.now() - new Date(e.at).getTime() < 3600e3).length;
-      return sendJson(200, { app: "ok", scan: lastScanOkAt ? "ok" : "belum-ada-pemeriksaan", email: (process.env.BREVO_API_KEY || process.env.RESEND_API_KEY) ? "ok" : "mode-catatan", lastScanOkAt, errorsLastHour: recentErrors, checkedAt: nowIso(), version: "1.7.1" });
+      return sendJson(200, { app: "ok", scan: lastScanOkAt ? "ok" : "belum-ada-pemeriksaan", email: (process.env.BREVO_API_KEY || process.env.RESEND_API_KEY) ? "ok" : "mode-catatan", lastScanOkAt, errorsLastHour: recentErrors, checkedAt: nowIso(), version: "1.8.0" });
     }
     if (u.pathname === "/api/admin/errors" && req.method === "GET") {
       const user = needAuth(); if (!user) return;
@@ -1192,7 +1194,7 @@ const server = http.createServer(async (req, res) => {
     if (!filePath.startsWith(PUBLIC_DIR)) { res.writeHead(403); return res.end("Dilarang"); }
     fs.readFile(filePath, (err, data) => {
       if (err) { res.writeHead(404); return res.end("Tidak ditemukan"); }
-      res.writeHead(200, { "Content-Type": MIME[path.extname(filePath)] || "application/octet-stream", "Cache-Control": filePath.endsWith(".html") ? "no-cache" : "public, max-age=86400" });
+      res.writeHead(200, { "Content-Type": MIME[path.extname(filePath)] || "application/octet-stream", "Cache-Control": /\.(html|js|css)$/.test(filePath) ? "no-cache" : "public, max-age=86400" });
       res.end(data);
     });
   } catch (e) { logError(u.pathname, e.message); sendJson(500, { error: e.message }); }
