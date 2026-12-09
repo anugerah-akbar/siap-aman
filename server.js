@@ -177,7 +177,7 @@ function req2(urlStr, { method = "GET", headers = {}, follow = true, bodyCap = 2
         const loc = res.headers.location;
         if (loc && [301, 302, 303, 307, 308].includes(res.statusCode) && left > 0) { res.resume(); left--; current = new URL(loc, u).toString(); return step(); }
         let body = ""; let size = 0;
-        res.on("data", (c) => { size += c.length; if (size <= bodyCap) body += c.toString("utf8"); else req.destroy(); });
+        res.on("data", (c) => { size += c.length; if (size <= bodyCap) body += c.toString("utf8"); });
         res.on("end", () => resolve({ status: res.statusCode, headers: res.headers, body, finalUrl: current }));
         res.on("error", () => resolve({ status: res.statusCode, headers: res.headers, body, finalUrl: current }));
       });
@@ -719,6 +719,49 @@ async function refreshLearnHealth() {
   return learnHealth;
 }
 
+
+// ---------- Kisah nyata & berita cyber (terverifikasi + RSS otomatis) ----------
+const STORIES = [
+  { id: "santiago", cat: "hunter", title: "Santiago Lopez — Miliarder Bug Bounty Pertama di Usia 19", titleEn: "Santiago Lopez — First Bug Bounty Millionaire at 19", amount: "US$1.000.000+", amountEn: "US$1,000,000+", body: "Remaja Argentina ini mulai berburu bug di HackerOne pada usia 16 tahun; hadiah pertamanya hanya US$50. Tiga tahun kemudian, Maret 2019, ia menjadi orang pertama di dunia yang menembus US$1 juta dari bug bounty legal, dengan 1.600+ celah dilaporkan ke Twitter, Verizon, dan pemerintah AS. Keahlian utamanya: celah IDOR — celah yang juga diajarkan di halaman Belajar aplikasi ini.", bodyEn: "This Argentinian teenager started hunting on HackerOne at 16; his first bounty was just US$50. Three years later, in March 2019, he became the first person in the world to pass US$1 million from legal bug bounties, with 1,600+ flaws reported to Twitter, Verizon, and the US government. His specialty: IDOR flaws — also taught in this app's Learn page.", source: "Threatpost / HackerOne", url: "https://threatpost.com/teen-1m-bug-bounties-hackerone/142470/", year: "2019" },
+  { id: "zaid", cat: "hunter", title: "Muhammad Zaid Ghifari — Lulusan SMP dari Kalimantan, Rp2,3 Miliar dari Bug Bounty", titleEn: "Muhammad Zaid Ghifari — Junior-High Graduate from Kalimantan, Rp2.3 Billion from Bug Bounties", amount: "US$137.799 total", amountEn: "US$137,799 total", body: "Bug hunter Indonesia asal Kalimantan ini hanya lulusan SMP dan mulai belajar keamanan siber tahun 2019. Akhir 2025 ia menerima US$25.250 (sekitar Rp423 juta) dari satu laporan celah tingkat tinggi di Shopify lewat HackerOne. Total hadiahnya mencapai US$137.799 (sekitar Rp2,3 miliar) dari Google, Microsoft, Apple, Netflix, Yahoo, dan lainnya — kebanyakan dari celah XSS. Kini ia co-founder perusahaan keamanan BorneoSec dan pembicara pelatihan talenta siber Kementerian Ekraf.", bodyEn: "This Indonesian bug hunter from Kalimantan only finished junior high school and started learning cybersecurity in 2019. In late 2025 he received US$25,250 (about Rp423 million) from a single high-severity report on Shopify via HackerOne. His total reached US$137,799 (about Rp2.3 billion) from Google, Microsoft, Apple, Netflix, Yahoo, and others — mostly XSS flaws. He is now co-founder of security firm BorneoSec and a speaker in the Ministry of Creative Economy cyber-talent training.", source: "WIMISEC / Kementerian Ekraf", url: "https://blog.wimisec.or.id/3-lapis-kunci-pintu-digitalmu/", year: "2025" },
+  { id: "arga", cat: "hunter", title: "Muhamad Arga Reksapati — Mahasiswa Bandung Dapat Rp66 Juta dari Anthropic", titleEn: "Muhamad Arga Reksapati — Bandung Student Earns Rp66 Million from Anthropic", amount: "US$3.700 (±Rp66 juta)", amountEn: "US$3,700 (±Rp66 million)", body: "Mahasiswa Teknik Informatika Universitas Teknologi Bandung ini menemukan celah pada mekanisme konsistensi data GitHub Issue/Pull Request di sistem Claude AI milik Anthropic. Laporannya lewat program bug bounty resmi Anthropic di HackerOne dinyatakan valid dan diganjar US$3.700. Bukti mahasiswa Indonesia bisa bersaing di tingkat internasional.", bodyEn: "This informatics student at Universitas Teknologi Bandung found a flaw in the GitHub Issue/Pull Request data-consistency mechanism of Anthropic's Claude AI. His report through Anthropic's official HackerOne program was validated and rewarded US$3,700. Proof Indonesian students can compete internationally.", source: "Teknologi.id", url: "https://teknologi.id/tekno/mahasiswa-bandung-temukan-celah-claude-ai-diganjar-rp66-juta-dari-anthropic", year: "2026" },
+  { id: "tommy", cat: "hunter", title: "Tommy DeVoss — Dari Penjara Federal ke US$160.000 Sehari", titleEn: "Tommy DeVoss — From Federal Prison to US$160,000 in One Day", amount: "US$160.000 / hari", amountEn: "US$160,000 / day", body: "Tommy DeVoss (@dawgyg) pernah dipenjara federal karena membobol komputer tanpa izin. Setelah bebas, ia memakai keahlian yang sama secara legal lewat bug bounty. Pada 18 Oktober 2018 ia dibayar US$160.000 dalam satu hari, pernah meraih US$101.000 dalam satu acara live hacking HackerOne, dan masuk klub miliarder bug bounty. Pelajarannya: keahlian yang sama bisa berujung penjara atau kekayaan — bedanya izin.", bodyEn: "Tommy DeVoss (@dawgyg) served federal prison time for breaking into computers without permission. After release, he used the same skills legally through bug bounties. On 18 October 2018 he was paid US$160,000 in a single day, once earned US$101,000 at one HackerOne live-hacking event, and joined the bug bounty millionaire club. The lesson: the same skill can end in prison or wealth — the difference is permission.", source: "Darknet Diaries / BleepingComputer", url: "https://www.bleepingcomputer.com/news/security/100-million-in-bounties-paid-via-hackerone-to-ethical-hackers/", year: "2018–2019" },
+  { id: "frans", cat: "hunter", title: "Frans Rosén — Spesialis CORS dari Swedia", titleEn: "Frans Rosén — CORS Specialist from Sweden", amount: "US$1.000.000+", amountEn: "US$1,000,000+", body: "Peneliti Swedia ini masuk klub US$1 juta HackerOne pada 2019 dengan 876+ laporan. Ia terkenal menemukan kesalahan konfigurasi CORS yang memungkinkan situs asing membaca data sensitif — persis salah satu pemeriksaan baru di SIAP Aman. Di Swedia, pemburu papan atas bisa berpenghasilan 6,3 kali gaji median negaranya.", bodyEn: "This Swedish researcher joined HackerOne's US$1 million club in 2019 with 876+ reports. He is known for finding CORS misconfigurations that let foreign sites read sensitive data — exactly one of SIAP Aman's newer checks. In Sweden, a top hunter can earn 6.3 times the national median wage.", source: "BleepingComputer / HackerOne", url: "https://www.bleepingcomputer.com/news/security/five-more-hackers-become-millionaires-on-hackerone/", year: "2019" },
+  { id: "guang", cat: "hunter", title: "Guang Gong — US$112.500 dari Satu Rantai Eksploit Pixel", titleEn: "Guang Gong — US$112,500 from One Pixel Exploit Chain", amount: "US$112.500", amountEn: "US$112,500", body: "Peneliti Guang Gong menggabungkan celah eksekusi kode jarak jauh di Chrome dengan celah keluar sandbox di Android untuk membobol ponsel Pixel — hadiah terbesar Google tahun 2017 sebesar US$112.500. Pixel saat itu satu-satunya ponsel yang tidak berhasil dibobol di kompetisi Mobile Pwn2Own.", bodyEn: "Researcher Guang Gong chained a remote code execution flaw in Chrome with a sandbox escape in Android to compromise Pixel phones — Google's largest reward of 2017 at US$112,500. Pixel was then the only phone not exploited at the Mobile Pwn2Own competition.", source: "Google VRP / Wccftech", url: "https://wccftech.com/earn-millions-google-bug-bounty-rewards/", year: "2017" },
+  { id: "wouter", cat: "hunter", title: "Wouter ter Maat — US$100.000 dari Google Cloud Shell", titleEn: "Wouter ter Maat — US$100,000 from Google Cloud Shell", amount: "US$100.000", amountEn: "US$100,000", body: "Peneliti Belanda ini memenangkan hadiah tahunan pertama Google Cloud Platform: celah container escape di Cloud Shell yang memberi akses root ke server induk. Hadiahnya US$100.000. Google membayar total hampir US$12 juta ke 600+ peneliti sepanjang 2024, dengan hadiah tunggal terbesar Chrome US$100.115.", bodyEn: "This Dutch researcher won Google Cloud Platform's first annual top prize: a container-escape flaw in Cloud Shell giving root access to the host. The prize: US$100,000. Google paid nearly US$12 million to 600+ researchers through 2024, with the largest single Chrome reward at US$100,115.", source: "Threatpost / Google", url: "https://threatpost.com/100k-google-cloud-shell-root-compromise/153665/", year: "2020" },
+  { id: "tokopedia", cat: "incident", title: "Tokopedia 2020 — 91 Juta Akun Dijual US$5.000", titleEn: "Tokopedia 2020 — 91 Million Accounts Sold for US$5,000", amount: "91 juta akun", amountEn: "91 million accounts", body: "Mei 2020, basis data 91 juta akun Tokopedia (nama, email, tanggal lahir, nomor HP, kata sandi ter-hash) dijual di pasar gelap hanya US$5.000 (sekitar Rp74 juta). Ratusan ribu kata sandi hasil crack kemudian dibagikan gratis. Satu celah yang tidak ditemukan tepat waktu bisa berdampak ke puluhan juta orang.", bodyEn: "In May 2020, a database of 91 million Tokopedia accounts (names, emails, birth dates, phone numbers, hashed passwords) was sold on a dark market for just US$5,000 (about Rp74 million). Hundreds of thousands of cracked passwords were later shared free. One flaw not found in time can affect tens of millions of people.", source: "BleepingComputer", url: "https://www.bleepingcomputer.com/news/security/hacker-sells-91-million-tokopedia-accounts-cracked-passwords-shared/", year: "2020" },
+  { id: "pdns", cat: "incident", title: "PDNS 2024 — Pusat Data Nasional Lumpuh oleh Ransomware", titleEn: "PDNS 2024 — National Data Center Paralyzed by Ransomware", amount: "200+ instansi lumpuh", amountEn: "200+ agencies down", body: "Juni 2024, ransomware Brain Cipher (varian LockBit 3.0) menyerang Pusat Data Nasional Sementara 2 di Surabaya. Lebih dari 200 instansi pemerintah terdampak, layanan imigrasi di bandara kacau berhari-hari, dan pelaku meminta tebusan US$8 juta (sekitar Rp131 miliar) yang ditolak pemerintah. Menurut BSSN, hanya sekitar 2% data yang punya cadangan di lokasi lain — pelajaran terbesar: cadangan terpisah dan teruji menentukan segalanya.", bodyEn: "In June 2024, Brain Cipher ransomware (a LockBit 3.0 variant) hit Temporary National Data Center 2 in Surabaya. More than 200 government agencies were affected, airport immigration services were chaotic for days, and the attackers demanded US$8 million (about Rp131 billion), which the government refused. Per BSSN, only about 2% of the data had backups elsewhere — the biggest lesson: separate, tested backups decide everything.", source: "BSSN / Antara via Legia Technology", url: "https://legiatechnology.com/blog/ransomware-lessons-national-data-center-incident-2024/", year: "2024" }
+];
+const NEWS_FEEDS = [
+  { name: "The Hacker News", url: "https://feeds.feedburner.com/TheHackersNews" },
+  { name: "BleepingComputer", url: "https://www.bleepingcomputer.com/feed/" },
+  { name: "Krebs on Security", url: "https://krebsonsecurity.com/feed/" }
+];
+let newsCache = { updatedAt: null, items: [] };
+try { newsCache = JSON.parse(fs.readFileSync(path.join(DATA_DIR, "news-cache.json"), "utf8")); } catch {}
+function rssItems(xml, sourceName) {
+  const out = [];
+  const items = String(xml || "").split(/<item[\s>]/i).slice(1, 9);
+  for (const it of items) {
+    const pick = (tag) => { const m = new RegExp("<" + tag + "[^>]*>([\\s\\S]*?)</" + tag + ">", "i").exec(it); return m ? m[1].replace(/<!\[CDATA\[|\]\]>/g, "").replace(/<[^>]+>/g, "").trim() : ""; };
+    const title = pick("title"); const link = pick("link"); const date = pick("pubDate");
+    if (title && link) out.push({ title: title.slice(0, 180), url: link, date: date ? new Date(date).toISOString() : null, source: sourceName });
+  }
+  return out;
+}
+async function refreshNews() {
+  const all = [];
+  for (const f of NEWS_FEEDS) {
+    try { const r = await req2(f.url, { timeout: 15000, bodyCap: 4194304 }); if (r.body) all.push(...rssItems(r.body, f.name)); } catch {}
+  }
+  if (all.length) {
+    all.sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0));
+    newsCache = { updatedAt: nowIso(), items: all.slice(0, 18) };
+    try { fs.writeFileSync(path.join(DATA_DIR, "news-cache.json"), JSON.stringify(newsCache, null, 2)); } catch {}
+  }
+  return newsCache;
+}
+
 function programsPayload() {
   const groups = JSON.parse(JSON.stringify(PROGRAMS_BASE));
   if (programsCache && programsCache.autoItems && programsCache.autoItems.length) groups.unshift({ group: "Memberi uang — diperbarui otomatis dari YesWeHack", groupEn: "Pays money — auto-updated from YesWeHack", items: programsCache.autoItems });
@@ -974,10 +1017,10 @@ const server = http.createServer(async (req, res) => {
     }
 
     // ---------- Konfigurasi publik & status ----------
-    if (u.pathname === "/api/config" && req.method === "GET") return sendJson(200, { googleClientId: process.env.GOOGLE_CLIENT_ID || "", turnstileSiteKey: process.env.TURNSTILE_SITE_KEY || "", version: "1.6.1" });
+    if (u.pathname === "/api/config" && req.method === "GET") return sendJson(200, { googleClientId: process.env.GOOGLE_CLIENT_ID || "", turnstileSiteKey: process.env.TURNSTILE_SITE_KEY || "", version: "1.7.0" });
     if (u.pathname === "/api/status" && req.method === "GET") {
       const recentErrors = db.errors.filter((e) => Date.now() - new Date(e.at).getTime() < 3600e3).length;
-      return sendJson(200, { app: "ok", scan: lastScanOkAt ? "ok" : "belum-ada-pemeriksaan", email: (process.env.BREVO_API_KEY || process.env.RESEND_API_KEY) ? "ok" : "mode-catatan", lastScanOkAt, errorsLastHour: recentErrors, checkedAt: nowIso(), version: "1.6.1" });
+      return sendJson(200, { app: "ok", scan: lastScanOkAt ? "ok" : "belum-ada-pemeriksaan", email: (process.env.BREVO_API_KEY || process.env.RESEND_API_KEY) ? "ok" : "mode-catatan", lastScanOkAt, errorsLastHour: recentErrors, checkedAt: nowIso(), version: "1.7.0" });
     }
     if (u.pathname === "/api/admin/errors" && req.method === "GET") {
       const user = needAuth(); if (!user) return;
@@ -1134,6 +1177,8 @@ const server = http.createServer(async (req, res) => {
     }
     if (u.pathname === "/api/programs" && req.method === "GET") return sendJson(200, programsPayload());
     if (u.pathname === "/api/programs/refresh" && req.method === "POST") { await refreshPrograms(); return sendJson(200, programsPayload()); }
+    if (u.pathname === "/api/stories" && req.method === "GET") return sendJson(200, { stories: STORIES, news: newsCache.items, newsUpdatedAt: newsCache.updatedAt });
+    if (u.pathname === "/api/stories/refresh" && req.method === "POST") { const user = needAuth(); if (!user) return; await refreshNews(); return sendJson(200, { stories: STORIES, news: newsCache.items, newsUpdatedAt: newsCache.updatedAt }); }
     if (u.pathname === "/api/learn" && req.method === "GET") return sendJson(200, { stages: LEARN, checkedAt: learnHealth.checkedAt, links: learnHealth.links });
     if (u.pathname === "/api/learn/refresh" && req.method === "POST") { const user = needAuth(); if (!user) return; await refreshLearnHealth(); return sendJson(200, { stages: LEARN, checkedAt: learnHealth.checkedAt, links: learnHealth.links }); }
     if (u.pathname === "/api/learn/progress" && req.method === "GET") { const user = needAuth(); if (!user) return; return sendJson(200, { done: (db.learnProgress && db.learnProgress[user.id]) || [] }); }
@@ -1186,6 +1231,7 @@ setInterval(runScheduledScans, 60 * 1000);
 server.listen(PORT, () => {
   console.log("SIAP Aman berjalan di http://localhost:" + PORT);
   refreshPrograms().then(() => console.log("Info program diperbarui otomatis.")).catch(() => {});
-  setInterval(() => { refreshPrograms(); refreshLearnHealth(); }, 24 * 60 * 60 * 1000);
+  setInterval(() => { refreshPrograms(); refreshLearnHealth(); refreshNews(); }, 24 * 60 * 60 * 1000);
+  refreshNews().catch(() => {});
   refreshLearnHealth().catch(() => {});
 });
