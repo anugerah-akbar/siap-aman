@@ -217,7 +217,7 @@ function certInfo(hostname) {
     socket.on("error", () => fallback());
   });
 }
-const OWASP = { https: "A02:2021 — Cryptographic Failures", redirect: "A02:2021 — Cryptographic Failures", tls: "A02:2021 — Cryptographic Failures", tlsold: "A02:2021 — Cryptographic Failures", tlscipher: "A02:2021 — Cryptographic Failures", hsts: "A05:2021 — Security Misconfiguration", csp: "A03:2021 — Injection", clickjacking: "A05:2021 — Security Misconfiguration", xcto: "A05:2021 — Security Misconfiguration", referrer: "A05:2021 — Security Misconfiguration", permissions: "A05:2021 — Security Misconfiguration", techleak: "A05:2021 — Security Misconfiguration", cookie: "A07:2021 — Identification and Authentication Failures", securitytxt: "A05:2021 — Security Misconfiguration", exposed: "A01:2021 — Broken Access Control", dirlist: "A05:2021 — Security Misconfiguration", subdomains: "A05:2021 — Security Misconfiguration", cms: "A06:2021 — Vulnerable and Outdated Components", emailauth: "A05:2021 — Security Misconfiguration", mixed: "A02:2021 — Cryptographic Failures", cors: "A05:2021 — Security Misconfiguration", methods: "A05:2021 — Security Misconfiguration", openredirect: "A01:2021 — Broken Access Control" };
+const OWASP = { https: "A02:2021 — Cryptographic Failures", redirect: "A02:2021 — Cryptographic Failures", tls: "A02:2021 — Cryptographic Failures", tlsold: "A02:2021 — Cryptographic Failures", tlscipher: "A02:2021 — Cryptographic Failures", hsts: "A05:2021 — Security Misconfiguration", csp: "A03:2021 — Injection", clickjacking: "A05:2021 — Security Misconfiguration", xcto: "A05:2021 — Security Misconfiguration", referrer: "A05:2021 — Security Misconfiguration", permissions: "A05:2021 — Security Misconfiguration", techleak: "A05:2021 — Security Misconfiguration", cookie: "A07:2021 — Identification and Authentication Failures", securitytxt: "A05:2021 — Security Misconfiguration", exposed: "A01:2021 — Broken Access Control", dirlist: "A05:2021 — Security Misconfiguration", subdomains: "A05:2021 — Security Misconfiguration", cms: "A06:2021 — Vulnerable and Outdated Components", emailauth: "A05:2021 — Security Misconfiguration", mixed: "A02:2021 — Cryptographic Failures", cors: "A05:2021 — Security Misconfiguration", methods: "A05:2021 — Security Misconfiguration", openredirect: "A01:2021 — Broken Access Control", cspquality: "A03:2021 — Injection", cookiesamesite: "A07:2021 — Identification and Authentication Failures", sri: "A08:2021 — Software and Data Integrity Failures", noopener: "A05:2021 — Security Misconfiguration", loginform: "A02:2021 — Cryptographic Failures", isolation: "A05:2021 — Security Misconfiguration", dnssec: "A05:2021 — Security Misconfiguration", takeover: "A05:2021 — Security Misconfiguration", robots: "A05:2021 — Security Misconfiguration", errorleak: "A05:2021 — Security Misconfiguration", adminpanel: "A01:2021 — Broken Access Control", certkey: "A02:2021 — Cryptographic Failures" };
 const finding = (id, title, status, severity, detail, impact, fix, evidence, en) => ({ id, title, status, severity, detail, impact, fix, evidence: evidence || "", owasp: OWASP[id] || "", titleEn: (en && en.title) || "", detailEn: (en && en.detail) || "", impactEn: (en && en.impact) || "", fixEn: (en && en.fix) || "", evidenceEn: (en && en.evidence) || "" });
 
 function tlsProbe(hostname, version) {
@@ -244,6 +244,29 @@ async function tlsDeepInfo(hostname) {
     if (r.supported) { probed = true; if (!cipher && r.cipher) cipher = { name: r.cipher.name, version: r.cipher.version }; if (chain === null && r.chain) chain = r.chain; }
   }
   return { probed, versions, cipher, chain };
+}
+
+function certKeyInfo(hostname) {
+  return new Promise((resolve) => {
+    let done = false; const finish = (v) => { if (!done) { done = true; resolve(v); } };
+    try {
+      const socket = tls.connect(443, hostname, { servername: hostname, timeout: 6000, rejectUnauthorized: false, requestOCSP: true }, () => {
+        let ocsp = false;
+        socket.on("OCSPResponse", () => { ocsp = true; });
+        setTimeout(() => {
+          try {
+            const c = socket.getPeerCertificate();
+            let bits = null; let kind = "";
+            if (c && c.modulus) { kind = "RSA"; bits = Math.max(0, (c.modulus.replace(/^0+/, "").length * 4)); }
+            else if (c && c.bits) { kind = "EC"; bits = c.bits; }
+            socket.end(); finish({ bits, kind, ocsp });
+          } catch { socket.end(); finish(null); }
+        }, 350);
+      });
+      socket.on("timeout", () => { socket.destroy(); finish(null); });
+      socket.on("error", () => finish(null));
+    } catch { finish(null); }
+  });
 }
 const scanJobs = new Map();
 async function runScan(job) {
@@ -323,7 +346,7 @@ async function runScan(job) {
   else findings.push(finding("securitytxt", "Berkas security.txt", "gagal", "rendah", "Berkas security.txt tidak ditemukan.", "Peneliti keamanan tidak punya jalur kontak resmi untuk melaporkan temuan.", "Buat berkas /.well-known/security.txt berisi kontak tim keamanan.", "GET https://" + host + "/.well-known/security.txt\n→ " + (sec.error || sec.status), { title: "security.txt File", detail: "security.txt file not found.", impact: "Security researchers have no official contact channel to report findings.", fix: "Create /.well-known/security.txt with the security team contact." }));
 
 
-  setStep(5, "Paparan & email");
+  setStep(5, "Paparan & konten");
   const base = "https://" + host;
   const home = await req2(base + (u.pathname || "/"));
   const homeBody = home.body || "";
@@ -409,6 +432,119 @@ async function runScan(job) {
   try { const list = JSON.parse(ctR.body || "[]"); const set = new Set(); for (const it of list) for (const n of (it.dns_names || [])) { const nm = String(n).toLowerCase().replace(/^\*\./, ""); if (nm.endsWith(rootDomain) && nm !== rootDomain) set.add(nm); } subs = [...set].sort(); } catch { subs = []; }
   if (subs.length) findings.push(finding("subdomains", "Subdomain Terlihat Publik", "info", "-", subs.length + " subdomain ditemukan dari catatan sertifikat publik.", "Setiap subdomain adalah pintu masuk tambahan; yang terlupakan sering jadi jalan bobol.", "Inventarisasi semua subdomain; matikan yang tidak dipakai dan perbarui yang aktif.", subs.slice(0, 12).join("\n") + (subs.length > 12 ? "\n… dan " + (subs.length - 12) + " lainnya" : ""), { title: "Publicly Visible Subdomains", detail: subs.length + " subdomains found in public certificate records.", impact: "Every subdomain is another entry point; forgotten ones are often the way in.", fix: "Inventory all subdomains; shut down unused ones and keep active ones updated.", evidence: subs.slice(0, 12).join("\n") + (subs.length > 12 ? "\n… and " + (subs.length - 12) + " more" : "") }));
   else findings.push(finding("subdomains", "Subdomain Terlihat Publik", "info", "-", "Tidak ada subdomain yang ditemukan dari catatan sertifikat publik.", "", "", "Sumber: catatan transparansi sertifikat (CT logs).", { title: "Publicly Visible Subdomains", detail: "No subdomains found in public certificate records.", evidence: "Source: certificate transparency (CT) logs." }));
+  if (cancelled()) return;
+
+
+  // Kualitas CSP
+  const cspRaw = h["content-security-policy"] || "";
+  if (cspRaw) {
+    const cspLow = cspRaw.toLowerCase();
+    const scriptDir = /script-src\s+([^;]+)/.exec(cspLow) || /default-src\s+([^;]+)/.exec(cspLow);
+    const scriptVal = scriptDir ? scriptDir[1] : "";
+    const issues = [];
+    if (scriptVal.includes("'unsafe-inline'")) issues.push("unsafe-inline pada skrip");
+    if (scriptVal.includes("'unsafe-eval'")) issues.push("unsafe-eval pada skrip");
+    if (/(^|\s)\*(\s|$)/.test(scriptVal)) issues.push("wildcard * pada skrip");
+    if (!/default-src/.test(cspLow)) issues.push("tidak ada default-src");
+    const issuesEn = issues.map((x) => x.replace("pada skrip", "in scripts").replace("tidak ada default-src", "no default-src"));
+    if (issues.length) findings.push(finding("cspquality", "Kualitas CSP", "peringatan", "sedang", "CSP terpasang tetapi lemah: " + issues.join(", ") + ".", "CSP yang longgar tidak benar-benar menahan serangan suntik skrip (XSS).", "Hilangkan unsafe-inline/unsafe-eval, batasi script-src ke sumber tepercaya, dan tambahkan default-src 'self'.", "Content-Security-Policy: " + cspRaw.slice(0, 220), { title: "CSP Quality", detail: "CSP is set but weak: " + issuesEn.join(", ") + ".", impact: "A loose CSP does not really stop script injection (XSS).", fix: "Remove unsafe-inline/unsafe-eval, restrict script-src to trusted sources, and add default-src 'self'." }));
+    else findings.push(finding("cspquality", "Kualitas CSP", "lolos", "-", "CSP terpasang dengan aturan skrip yang ketat.", "", "", "Content-Security-Policy: " + cspRaw.slice(0, 220), { title: "CSP Quality", detail: "CSP is set with strict script rules." }));
+  } else findings.push(finding("cspquality", "Kualitas CSP", "info", "-", "Tidak ada CSP, jadi kualitasnya tidak dinilai (lihat temuan CSP).", "", "", "Header Content-Security-Policy tidak ditemukan.", { title: "CSP Quality", detail: "No CSP present, so quality was not assessed (see the CSP finding).", evidence: "Content-Security-Policy header not found." }));
+  // SameSite & awalan cookie
+  if (cookies.length) {
+    const noSame = cookies.filter((c) => !/samesite=/i.test(c));
+    const badPrefix = cookies.filter((c) => /^__host-/i.test(c) && (!/secure/i.test(c) || /domain=/i.test(c) || !/path=\//i.test(c)));
+    if (badPrefix.length) findings.push(finding("cookiesamesite", "SameSite & Awalan Cookie", "peringatan", "sedang", "Cookie berawalan __Host- tidak memenuhi syaratnya (harus Secure, Path=/, tanpa Domain).", "Awalan __Host- yang salah memberi rasa aman palsu dan cookie bisa ditimpa subdomain.", "Perbaiki cookie __Host-: tambahkan Secure dan Path=/, hapus atribut Domain.", badPrefix.join("\n"), { title: "Cookie SameSite & Prefixes", detail: "__Host- prefixed cookies do not meet their requirements (must be Secure, Path=/, no Domain).", impact: "A wrong __Host- prefix gives false assurance and cookies can be overwritten by subdomains.", fix: "Fix __Host- cookies: add Secure and Path=/, remove the Domain attribute." }));
+    else if (noSame.length) findings.push(finding("cookiesamesite", "SameSite & Awalan Cookie", "peringatan", "rendah", noSame.length + " dari " + cookies.length + " cookie tidak memakai SameSite.", "Tanpa SameSite, cookie lebih mudah disalahgunakan serangan CSRF lintas situs.", "Pasang SameSite=Lax (atau Strict untuk cookie sesi sensitif).", cookies.join("\n"), { title: "Cookie SameSite & Prefixes", detail: noSame.length + " of " + cookies.length + " cookies do not use SameSite.", impact: "Without SameSite, cookies are easier to abuse in cross-site CSRF attacks.", fix: "Set SameSite=Lax (or Strict for sensitive session cookies)." }));
+    else findings.push(finding("cookiesamesite", "SameSite & Awalan Cookie", "lolos", "-", "Semua cookie memakai SameSite dan awalan cookie benar.", "", "", cookies.join("\n"), { title: "Cookie SameSite & Prefixes", detail: "All cookies use SameSite and cookie prefixes are correct." }));
+  } else findings.push(finding("cookiesamesite", "SameSite & Awalan Cookie", "info", "-", "Tidak ada cookie pada respons awal, jadi tidak dinilai.", "", "", "Respons tidak memuat header Set-Cookie.", { title: "Cookie SameSite & Prefixes", detail: "No cookies in the initial response, so this was not assessed.", evidence: "The response contains no Set-Cookie header." }));
+  // SRI skrip eksternal
+  const scriptTags = [...homeBody.matchAll(/<script[^>]+src\s*=\s*["']([^"']+)["'][^>]*>/gi)];
+  const extScripts = scriptTags.filter((m) => { try { return new URL(m[1], base).hostname !== host; } catch { return false; } });
+  const noSri = extScripts.filter((m) => !/integrity\s*=/i.test(m[0]));
+  if (noSri.length) findings.push(finding("sri", "Integritas Skrip Eksternal (SRI)", "peringatan", "rendah", noSri.length + " skrip dari luar dimuat tanpa sidik jari integritas (SRI).", "Bila server luar dibobol, skrip jahat ikut berjalan di situsmu tanpa terdeteksi.", "Tambahkan atribut integrity (hash SRI) pada skrip dan stylesheet eksternal.", noSri.slice(0, 5).map((m) => m[1]).join("\n"), { title: "External Script Integrity (SRI)", detail: noSri.length + " external scripts load without an integrity fingerprint (SRI).", impact: "If the external server is compromised, malicious scripts run on your site undetected.", fix: "Add integrity attributes (SRI hashes) to external scripts and stylesheets." }));
+  else findings.push(finding("sri", "Integritas Skrip Eksternal (SRI)", "lolos", "-", extScripts.length ? "Semua skrip eksternal memakai SRI." : "Tidak ada skrip eksternal pada halaman utama.", "", "", "Skrip eksternal ditemukan: " + extScripts.length, { title: "External Script Integrity (SRI)", detail: extScripts.length ? "All external scripts use SRI." : "No external scripts on the homepage.", evidence: "External scripts found: " + extScripts.length }));
+  // noopener
+  const blankLinks = [...homeBody.matchAll(/<a[^>]+target\s*=\s*["']_blank["'][^>]*>/gi)];
+  const noOpener = blankLinks.filter((m) => !/rel\s*=\s*["'][^"']*(noopener|noreferrer)/i.test(m[0]));
+  if (noOpener.length) findings.push(finding("noopener", "Tautan Tab Baru (noopener)", "peringatan", "rendah", noOpener.length + " tautan membuka tab baru tanpa rel=noopener.", "Halaman tujuan bisa membajak tab asal (tabnabbing) dan mengarahkannya ke situs palsu.", "Tambahkan rel=\"noopener noreferrer\" pada tautan target=_blank.", "Ditemukan " + noOpener.length + " tautan target=_blank tanpa noopener.", { title: "New-Tab Links (noopener)", detail: noOpener.length + " links open a new tab without rel=noopener.", impact: "The destination page can hijack the original tab (tabnabbing) and send it to a fake site.", fix: "Add rel=\"noopener noreferrer\" to target=_blank links.", evidence: "Found " + noOpener.length + " target=_blank links without noopener." }));
+  else findings.push(finding("noopener", "Tautan Tab Baru (noopener)", "lolos", "-", "Tidak ada tautan tab baru yang berisiko tabnabbing.", "", "", "Tautan target=_blank: " + blankLinks.length, { title: "New-Tab Links (noopener)", detail: "No risky new-tab links (tabnabbing).", evidence: "target=_blank links: " + blankLinks.length }));
+  // Formulir login
+  const pwForms = [...homeBody.matchAll(/<form[^>]*>([\s\S]*?)<\/form>/gi)].filter((m) => /type\s*=\s*["']password["']/i.test(m[1]));
+  const httpForm = pwForms.some((m) => { const a = /action\s*=\s*["']([^"']+)["']/i.exec(m[0]); return a && /^http:\/\//i.test(a[1]); });
+  if (httpForm) findings.push(finding("loginform", "Formulir Login Aman", "gagal", "tinggi", "Formulir kata sandi dikirim lewat HTTP tidak terenkripsi.", "Kata sandi pengguna bisa disadap siapa pun di jaringan yang sama.", "Kirim formulir login hanya lewat HTTPS.", "Formulir password dengan action http:// ditemukan.", { title: "Secure Login Form", detail: "A password form submits over unencrypted HTTP.", impact: "User passwords can be sniffed by anyone on the same network.", fix: "Submit login forms only over HTTPS.", evidence: "Password form with http:// action found." }));
+  else if (pwForms.length) findings.push(finding("loginform", "Formulir Login Aman", "lolos", "-", "Formulir kata sandi dikirim lewat HTTPS.", "", "", "Formulir password ditemukan dan tujuannya HTTPS.", { title: "Secure Login Form", detail: "Password forms submit over HTTPS.", evidence: "Password form found with an HTTPS target." }));
+  else findings.push(finding("loginform", "Formulir Login Aman", "info", "-", "Tidak ada formulir kata sandi pada halaman utama.", "", "", "Halaman utama tidak memuat kolom password.", { title: "Secure Login Form", detail: "No password form on the homepage.", evidence: "The homepage contains no password field." }));
+  // Header isolasi
+  const coop = h["cross-origin-opener-policy"] || ""; const corp = h["cross-origin-resource-policy"] || ""; const coep = h["cross-origin-embedder-policy"] || "";
+  if (coop || corp) findings.push(finding("isolation", "Header Isolasi Asal (COOP/CORP)", "lolos", "-", "Header isolasi asal terpasang (" + [coop && "COOP", corp && "CORP", coep && "COEP"].filter(Boolean).join(", ") + ").", "", "", "COOP: " + (coop || "-") + "\nCORP: " + (corp || "-") + "\nCOEP: " + (coep || "-"), { title: "Origin Isolation Headers (COOP/CORP)", detail: "Origin isolation headers are set (" + [coop && "COOP", corp && "CORP", coep && "COEP"].filter(Boolean).join(", ") + ")." }));
+  else findings.push(finding("isolation", "Header Isolasi Asal (COOP/CORP)", "peringatan", "rendah", "Header COOP/CORP tidak ditemukan.", "Situs lain lebih mudah menyematkan atau berinteraksi dengan halamanmu lintas asal.", "Tambahkan Cross-Origin-Opener-Policy: same-origin dan Cross-Origin-Resource-Policy: same-site.", "COOP: (tidak ada)\nCORP: (tidak ada)", { title: "Origin Isolation Headers (COOP/CORP)", detail: "COOP/CORP headers not found.", impact: "Other sites can more easily embed or interact with your pages cross-origin.", fix: "Add Cross-Origin-Opener-Policy: same-origin and Cross-Origin-Resource-Policy: same-site.", evidence: "COOP: (none)\nCORP: (none)" }));
+  if (cancelled()) return;
+  // CAA & DNSSEC
+  let caaRecs = []; let dsRecs = [];
+  try { caaRecs = await dns.resolveCaa(rootDomain); } catch { caaRecs = []; }
+  try { dsRecs = await dns.resolveDs(rootDomain); } catch { dsRecs = []; }
+  const evDns = "CAA: " + (caaRecs.length ? caaRecs.map((r) => (r.issue || r.issuewild || r.iodef || "")).filter(Boolean).join(", ") || "terpasang" : "(tidak ada)") + "\nDNSSEC (DS): " + (dsRecs.length ? "terpasang" : "(tidak ada)");
+  const evDnsEn = "CAA: " + (caaRecs.length ? caaRecs.map((r) => (r.issue || r.issuewild || r.iodef || "")).filter(Boolean).join(", ") || "set" : "(none)") + "\nDNSSEC (DS): " + (dsRecs.length ? "set" : "(none)");
+  if (!caaRecs.length && !dsRecs.length) findings.push(finding("dnssec", "CAA & DNSSEC", "peringatan", "sedang", "Domain tidak punya catatan CAA maupun DNSSEC.", "Otoritas mana pun bisa menerbitkan sertifikat untuk domainmu dan jawaban DNS bisa dipalsukan.", "Pasang CAA (hanya otoritas sertifikatmu) dan aktifkan DNSSEC di registrar/penyedia DNS.", evDns, { title: "CAA & DNSSEC", detail: "The domain has neither CAA records nor DNSSEC.", impact: "Any authority can issue certificates for your domain and DNS answers can be forged.", fix: "Publish CAA (only your certificate authority) and enable DNSSEC at your registrar/DNS provider.", evidence: evDnsEn }));
+  else if (!caaRecs.length || !dsRecs.length) findings.push(finding("dnssec", "CAA & DNSSEC", "peringatan", "rendah", "Perlindungan DNS belum lengkap: " + (!caaRecs.length ? "CAA tidak ada" : "DNSSEC tidak aktif") + ".", "Sebagian jalur pemalsuan sertifikat/DNS masih terbuka.", "Lengkapi CAA dan DNSSEC.", evDns, { title: "CAA & DNSSEC", detail: "DNS protection is incomplete: " + (!caaRecs.length ? "CAA missing" : "DNSSEC not active") + ".", impact: "Some certificate/DNS forgery paths remain open.", fix: "Complete both CAA and DNSSEC.", evidence: evDnsEn }));
+  else findings.push(finding("dnssec", "CAA & DNSSEC", "lolos", "-", "CAA terpasang dan DNSSEC aktif.", "", "", evDns, { title: "CAA & DNSSEC", detail: "CAA is published and DNSSEC is active.", evidence: evDnsEn }));
+  // robots.txt bocor
+  const robotsR = await req2(base + "/robots.txt", { timeout: 7000, bodyCap: 65536 });
+  if (robotsR.status === 200 && robotsR.body) {
+    const dis = [...robotsR.body.matchAll(/^\s*Disallow:\s*(\S+)/gim)].map((m) => m[1]);
+    const sensDis = dis.filter((x) => /(admin|backup|config|private|staging|internal|db|secret|\.env)/i.test(x));
+    if (sensDis.length) findings.push(finding("robots", "robots.txt Membocorkan Jalur", "peringatan", "rendah", "robots.txt menyebut jalur sensitif: " + sensDis.slice(0, 5).join(", ") + ".", "robots.txt bisa dibaca siapa pun; jalur rahasia yang disebut di sana justru jadi peta bagi penyerang.", "Jangan andalkan robots.txt untuk menyembunyikan jalur; lindungi dengan login dan hapus sebutan jalur sensitif.", sensDis.slice(0, 6).map((x) => "Disallow: " + x).join("\n"), { title: "robots.txt Leaks Paths", detail: "robots.txt names sensitive paths: " + sensDis.slice(0, 5).join(", ") + ".", impact: "Anyone can read robots.txt; secret paths named there become a map for attackers.", fix: "Do not rely on robots.txt to hide paths; protect them with login and remove sensitive mentions." }));
+    else findings.push(finding("robots", "robots.txt Membocorkan Jalur", "lolos", "-", "robots.txt ada dan tidak menyebut jalur sensitif.", "", "", "Baris Disallow: " + dis.length, { title: "robots.txt Leaks Paths", detail: "robots.txt exists and names no sensitive paths.", evidence: "Disallow lines: " + dis.length }));
+  } else findings.push(finding("robots", "robots.txt Membocorkan Jalur", "info", "-", "Tidak ada robots.txt (atau tidak terbaca).", "", "", "GET /robots.txt → " + (robotsR.error || robotsR.status), { title: "robots.txt Leaks Paths", detail: "No robots.txt (or unreadable).", evidence: "GET /robots.txt → " + (robotsR.error || robotsR.status) }));
+  // Halaman error bocor
+  const errR = await req2(base + "/siap-aman-halaman-tidak-ada-404", { timeout: 7000, bodyCap: 131072 });
+  const errBody = errR.body || "";
+  const leakMarkers = ["Traceback (most recent call last)", "Stack trace:", "Fatal error:", "Warning: ", "SQL syntax", "Microsoft OLE DB", "at Object.", "NullPointerException", "System.Web.HttpException", "Parse error:"];
+  const leakHit = leakMarkers.filter((m) => errBody.includes(m));
+  if (leakHit.length) findings.push(finding("errorleak", "Pesan Error Membocorkan Detail", "peringatan", "sedang", "Halaman error menampilkan detail teknis: " + leakHit.join(", ") + ".", "Detail error membantu penyerang memetakan teknologi dan jalur berkas server.", "Tampilkan halaman error umum ke pengunjung; catat detailnya hanya di log server.", "GET /siap-aman-halaman-tidak-ada-404 → " + errR.status + " (penanda: " + leakHit.join(", ") + ")", { title: "Error Messages Leak Details", detail: "The error page shows technical details: " + leakHit.join(", ") + ".", impact: "Error details help attackers map server technology and file paths.", fix: "Show generic error pages to visitors; keep details only in server logs.", evidence: "GET /siap-aman-halaman-tidak-ada-404 → " + errR.status + " (markers: " + leakHit.join(", ") + ")" }));
+  else findings.push(finding("errorleak", "Pesan Error Membocorkan Detail", "lolos", "-", "Halaman error tidak membocorkan detail teknis.", "", "", "GET halaman tidak ada → " + (errR.error || errR.status), { title: "Error Messages Leak Details", detail: "The error page leaks no technical details.", evidence: "GET nonexistent page → " + (errR.error || errR.status) }));
+  if (cancelled()) return;
+  // Panel admin & dokumentasi API
+  const adminPaths = ["/admin", "/wp-admin", "/administrator", "/swagger", "/swagger-ui.html", "/api-docs", "/openapi.json", "/graphql"];
+  const adminHits = [];
+  await Promise.all(adminPaths.map(async (pth) => {
+    const r = await req2(base + pth, { follow: false, timeout: 7000, bodyCap: 32768 });
+    if (r.status === 200) adminHits.push(pth);
+  }));
+  let gqlIntrospect = false;
+  if (adminHits.includes("/graphql")) {
+    const g = await req2(base + "/graphql?query=" + encodeURIComponent("{__schema{queryType{name}}}"), { timeout: 7000, bodyCap: 32768 });
+    if (g.body && g.body.includes("__schema")) gqlIntrospect = true;
+  }
+  const docHits = adminHits.filter((x) => /swagger|api-docs|openapi/.test(x));
+  if (gqlIntrospect || docHits.length) findings.push(finding("adminpanel", "Panel Admin & Dokumentasi API Terbuka", "gagal", "sedang", (gqlIntrospect ? "GraphQL introspection terbuka. " : "") + (docHits.length ? "Dokumentasi API terbuka: " + docHits.join(", ") + "." : ""), "Dokumentasi API memberi peta lengkap endpoint kepada penyerang.", "Batasi dokumentasi API dan GraphQL introspection hanya untuk lingkungan pengembangan atau pengguna masuk.", adminHits.map((x) => "GET " + x + " → 200").join("\n"), { title: "Admin Panels & API Docs Exposed", detail: (gqlIntrospect ? "GraphQL introspection is open. " : "") + (docHits.length ? "API documentation is open: " + docHits.join(", ") + "." : ""), impact: "API documentation gives attackers a complete endpoint map.", fix: "Restrict API documentation and GraphQL introspection to development environments or logged-in users." }));
+  else if (adminHits.length) findings.push(finding("adminpanel", "Panel Admin & Dokumentasi API Terbuka", "info", "-", "Halaman masuk admin terlihat publik: " + adminHits.join(", ") + ".", "Halaman login admin yang terbuka adalah sasaran serangan tebak kata sandi.", "Batasi panel admin dengan IP allowlist/VPN dan aktifkan 2FA admin.", adminHits.map((x) => "GET " + x + " → 200").join("\n"), { title: "Admin Panels & API Docs Exposed", detail: "Admin login pages are publicly visible: " + adminHits.join(", ") + ".", impact: "Open admin login pages are targets for password-guessing attacks.", fix: "Restrict admin panels with an IP allowlist/VPN and enable admin 2FA." }));
+  else findings.push(finding("adminpanel", "Panel Admin & Dokumentasi API Terbuka", "lolos", "-", "Tidak ada panel admin atau dokumentasi API umum yang terbuka.", "", "", "Memeriksa " + adminPaths.length + " jalur umum → tidak ada yang berstatus 200.", { title: "Admin Panels & API Docs Exposed", detail: "No common admin panels or API documentation are open.", evidence: "Checked " + adminPaths.length + " common paths → none returned 200." }));
+  if (cancelled()) return;
+  // Kekuatan kunci sertifikat
+  const keyInfo = await certKeyInfo(host);
+  if (keyInfo && keyInfo.bits) {
+    const weakKey = keyInfo.kind === "RSA" && keyInfo.bits < 2048;
+    if (weakKey) findings.push(finding("certkey", "Kekuatan Kunci Sertifikat", "gagal", "sedang", "Kunci sertifikat RSA hanya " + keyInfo.bits + "-bit (di bawah standar 2048).", "Kunci lemah lebih mudah dipecahkan sehingga enkripsi bisa dibuka penyerang.", "Terbitkan ulang sertifikat dengan RSA 2048+ atau ECDSA P-256.", "Jenis kunci: RSA " + keyInfo.bits + "-bit\nOCSP stapling: " + (keyInfo.ocsp ? "aktif" : "tidak terdeteksi"), { title: "Certificate Key Strength", detail: "The RSA certificate key is only " + keyInfo.bits + "-bit (below the 2048 standard).", impact: "Weak keys are easier to break, so encryption can be opened by attackers.", fix: "Reissue the certificate with RSA 2048+ or ECDSA P-256.", evidence: "Key type: RSA " + keyInfo.bits + "-bit\nOCSP stapling: " + (keyInfo.ocsp ? "active" : "not detected") }));
+    else findings.push(finding("certkey", "Kekuatan Kunci Sertifikat", "lolos", "-", "Kunci sertifikat " + keyInfo.kind + " " + keyInfo.bits + "-bit memenuhi standar.", "", "", "Jenis kunci: " + keyInfo.kind + " " + keyInfo.bits + "-bit\nOCSP stapling: " + (keyInfo.ocsp ? "aktif" : "tidak terdeteksi"), { title: "Certificate Key Strength", detail: "The " + keyInfo.kind + " " + keyInfo.bits + "-bit certificate key meets the standard.", evidence: "Key type: " + keyInfo.kind + " " + keyInfo.bits + "-bit\nOCSP stapling: " + (keyInfo.ocsp ? "active" : "not detected") }));
+  } else findings.push(finding("certkey", "Kekuatan Kunci Sertifikat", "info", "-", "Kekuatan kunci sertifikat tidak bisa dibaca dari lingkungan ini.", "", "", "Probe TLS langsung tidak menghasilkan data kunci.", { title: "Certificate Key Strength", detail: "Certificate key strength could not be read from this environment.", evidence: "The direct TLS probe returned no key data." }));
+  // Pengambilalihan subdomain
+  const takeoverServices = ["github.io", "herokuapp.com", "s3.amazonaws.com", "azurewebsites.net", "netlify.app", "vercel.app", "bitbucket.io", "surge.sh", "ghost.io", "readthedocs.io", "pantheonsite.io", "shopify.com"];
+  const takeoverMarks = ["There isn't a GitHub Pages site here", "No such app", "The specified bucket does not exist", "404: Not Found", "Site not found", "The deployment could not be found", "No site at this address", "Repository not found"];
+  const takeoverHits = [];
+  for (const sub of subs.slice(0, 15)) {
+    let cnames = [];
+    try { cnames = await dns.resolveCname(sub); } catch { cnames = []; }
+    const target = (cnames[0] || "").toLowerCase();
+    if (target && takeoverServices.some((svc) => target.endsWith(svc))) {
+      const r = await req2("https://" + sub + "/", { timeout: 6000, bodyCap: 32768 });
+      const bodyT = r.body || "";
+      if (takeoverMarks.some((m) => bodyT.includes(m))) takeoverHits.push(sub + " → " + target);
+    }
+  }
+  if (takeoverHits.length) findings.push(finding("takeover", "Subdomain Bisa Diambil Alih", "gagal", "tinggi", "Subdomain menunjuk layanan yang sudah ditinggalkan: " + takeoverHits.join("; ") + ".", "Orang lain bisa mendaftarkan layanan tujuan dan mengambil alih subdomain atas nama domainmu (phishing, cookie).", "Hapus catatan DNS subdomain yang tidak dipakai, atau klaim kembali layanan tujuannya.", takeoverHits.join("\n"), { title: "Subdomain Takeover Risk", detail: "Subdomains point to abandoned services: " + takeoverHits.join("; ") + ".", impact: "Anyone can register the target service and take over the subdomain under your domain (phishing, cookies).", fix: "Delete DNS records for unused subdomains, or reclaim the target service." }));
+  else findings.push(finding("takeover", "Subdomain Bisa Diambil Alih", "lolos", "-", "Tidak ada subdomain yang menunjuk layanan terlantar.", "", "", "Memeriksa CNAME " + Math.min(subs.length, 15) + " subdomain dari catatan sertifikat.", { title: "Subdomain Takeover Risk", detail: "No subdomains point to abandoned services.", evidence: "Checked CNAMEs of " + Math.min(subs.length, 15) + " subdomains from certificate records." }));
   if (cancelled()) return;
 
   setStep(6, "Menyusun laporan");
@@ -501,13 +637,75 @@ async function refreshPrograms() {
     return { name: name + " (YesWeHack)", detail: "Program bug bounty berbayar aktif. Hadiah " + (p.bounty_reward_min || "?") + "–" + (p.bounty_reward_max || "?") + " per laporan valid.", detailEn: "Active paid bug bounty program. Rewards " + (p.bounty_reward_min || "?") + "–" + (p.bounty_reward_max || "?") + " per valid report.", url: "https://www.yeswehack.com/programs/" + p.slug, isId, max: p.bounty_reward_max || 0 };
   }).sort((a, b) => (b.isId - a.isId) || (b.max - a.max));
   const autoItems = [...paid.filter((p) => p.isId), ...paid.filter((p) => !p.isId).slice(0, 8)].map(({ name, detail, detailEn, url }) => ({ name, detail, detailEn, url }));
-  programsCache = { updatedAt: nowIso(), autoItems };
+  let ctfItems = (programsCache && programsCache.ctfItems) || [];
+  try {
+    const startTs = Math.floor(Date.now() / 1000); const finishTs = startTs + 75 * 86400;
+    const evs = await fetchJson("https://ctftime.org/api/v1/events/?limit=14&start=" + startTs + "&finish=" + finishTs);
+    if (Array.isArray(evs) && evs.length) ctfItems = evs.map((e) => ({ name: e.title + " (CTFtime)", detail: "Lomba CTF " + (e.format || "") + " mulai " + String(e.start || "").slice(0, 10) + " s.d. " + String(e.finish || "").slice(0, 10) + ". Penyelenggara: " + (e.organizers && e.organizers[0] ? e.organizers[0].name : "-") + ".", detailEn: (e.format || "") + " CTF competition from " + String(e.start || "").slice(0, 10) + " to " + String(e.finish || "").slice(0, 10) + ". Organizer: " + (e.organizers && e.organizers[0] ? e.organizers[0].name : "-") + ".", url: e.ctftime_url || e.url || "https://ctftime.org/" }));
+  } catch {}
+  programsCache = { updatedAt: nowIso(), autoItems, ctfItems };
   try { fs.writeFileSync(CACHE_FILE, JSON.stringify(programsCache, null, 2)); } catch {}
   return programsCache;
 }
+
+// ---------- Belajar keamanan siber (kurikulum + cek tautan otomatis) ----------
+const LEARN = [
+  { id: "t0", title: "Tahap 0 — Mulai dari Nol", titleEn: "Stage 0 — Starting from Zero", desc: "Untuk yang benar-benar awam: paham dulu apa itu internet, web, dan komputer.", descEn: "For complete beginners: first understand the internet, the web, and computers.", items: [
+    { id: "t0-web", title: "Cara kerja web", titleEn: "How the web works", desc: "Penjelasan MDN (Mozilla) tentang browser, server, dan halaman web. Baca pelan-pelan.", descEn: "MDN (Mozilla) explains browsers, servers, and web pages. Read slowly.", url: "https://developer.mozilla.org/id/docs/Learn_web_development/Getting_started/Web_standards/How_the_web_works", free: true },
+    { id: "t0-komputer", title: "Dasar komputer", titleEn: "Computer basics", desc: "GCFLearnFree: berkas, folder, sistem operasi, dan internet dasar.", descEn: "GCFLearnFree: files, folders, operating systems, and internet basics.", url: "https://edu.gcfglobal.org/en/computerbasics/", free: true },
+    { id: "t0-inggris", title: "Bahasa Inggris teknis dasar", titleEn: "Basic technical English", desc: "Hampir semua materi keamanan berbahasa Inggris. Latih kosakata teknis sedikit demi sedikit.", descEn: "Almost all security material is in English. Build technical vocabulary little by little.", url: "https://www.duolingo.com/", free: true }
+  ]},
+  { id: "t1", title: "Tahap 1 — Fondasi IT & Jaringan", titleEn: "Stage 1 — IT & Networking Foundations", desc: "Fondasi wajib: jaringan, HTTP, dan Linux. Tanpa ini, celah web tidak akan masuk akal.", descEn: "Essential foundations: networking, HTTP, and Linux. Without these, web flaws will not make sense.", items: [
+    { id: "t1-thm", title: "TryHackMe Pre-Security", titleEn: "TryHackMe Pre-Security", desc: "Jalur pemula interaktif: jaringan, web, Linux, Windows. Buat akun gratis.", descEn: "Interactive beginner path: networking, web, Linux, Windows. Free account.", url: "https://tryhackme.com/path/outline/presecurity", free: true },
+    { id: "t1-http", title: "HTTP dasar (MDN)", titleEn: "HTTP basics (MDN)", desc: "Metode, header, status code, cookie — bahasa yang dipakai browser dan server.", descEn: "Methods, headers, status codes, cookies — the language browsers and servers speak.", url: "https://developer.mozilla.org/id/docs/Web/HTTP", free: true },
+    { id: "t1-linux", title: "Linux Journey", titleEn: "Linux Journey", desc: "Belajar Linux dari nol sampai baris perintah dan jaringan.", descEn: "Learn Linux from zero to the command line and networking.", url: "https://linuxjourney.com/", free: true },
+    { id: "t1-bandit", title: "OverTheWire Bandit", titleEn: "OverTheWire Bandit", desc: "Latihan Linux berbentuk permainan level demi level lewat SSH.", descEn: "Level-by-level Linux practice game over SSH.", url: "https://overthewire.org/wargames/bandit/", free: true }
+  ]},
+  { id: "t2", title: "Tahap 2 — Keamanan Web", titleEn: "Stage 2 — Web Security", desc: "Inti bug bounty: memahami celah web satu per satu.", descEn: "The core of bug bounty: understanding web flaws one by one.", items: [
+    { id: "t2-owasp", title: "OWASP Top 10", titleEn: "OWASP Top 10", desc: "Daftar 10 risiko keamanan web terpenting menurut OWASP. Hafalkan kategorinya.", descEn: "The 10 most important web security risks per OWASP. Learn the categories.", url: "https://owasp.org/Top10/", free: true },
+    { id: "t2-portswigger", title: "PortSwigger Academy", titleEn: "PortSwigger Academy", desc: "Materi + lab gratis terbaik: XSS, SQL injection, CSRF, kontrol akses, dan banyak lagi.", descEn: "The best free material + labs: XSS, SQL injection, CSRF, access control, and more.", url: "https://portswigger.net/web-security", free: true },
+    { id: "t2-hacker101", title: "Hacker101", titleEn: "Hacker101", desc: "Video dan CTF pemula dari tim HackerOne.", descEn: "Beginner videos and CTFs from the HackerOne team.", url: "https://www.hacker101.com/", free: true }
+  ]},
+  { id: "t3", title: "Tahap 3 — Lab Legal", titleEn: "Stage 3 — Legal Labs", desc: "Berlatih menyerang di tempat yang memang disediakan untuk itu. Hanya di sini serangan boleh dilakukan.", descEn: "Practice attacking where it is provided for that purpose. Attacks are only allowed here.", items: [
+    { id: "t3-labs", title: "Lab PortSwigger", titleEn: "PortSwigger Labs", desc: "Selesaikan lab per topik: mulai XSS dan SQLi tingkat pemula.", descEn: "Finish labs per topic: start with beginner XSS and SQLi.", url: "https://portswigger.net/web-security/all-labs", free: true },
+    { id: "t3-pico", title: "picoCTF", titleEn: "picoCTF", desc: "CTF ramah pemula dari Carnegie Mellon, latihan sepanjang tahun.", descEn: "Beginner-friendly CTF from Carnegie Mellon, practice all year.", url: "https://picoctf.org/", free: true },
+    { id: "t3-dvwa", title: "DVWA", titleEn: "DVWA", desc: "Aplikasi web sengaja rentan untuk latihan di komputermu sendiri.", descEn: "A deliberately vulnerable web app to practice on your own machine.", url: "https://github.com/digininja/DVWA", free: true },
+    { id: "t3-htb", title: "Hack The Box", titleEn: "Hack The Box", desc: "Mesin dan tantangan latihan tingkat lanjut.", descEn: "Advanced practice machines and challenges.", url: "https://www.hackthebox.com/", free: true }
+  ]},
+  { id: "t4", title: "Tahap 4 — Berburu Bug Bounty", titleEn: "Stage 4 — Bug Bounty Hunting", desc: "Masuk dunia nyata lewat jalur resmi. Hanya uji dalam ruang lingkup program atau izin tertulis.", descEn: "Enter the real world through official channels. Only test within program scope or written permission.", items: [
+    { id: "t4-bssn", title: "BSSN VVDP/VVIP", titleEn: "BSSN VVDP/VVIP", desc: "Program pelaporan celah sistem negara Indonesia (sertifikat/penghargaan).", descEn: "Indonesia state-system vulnerability reporting program (certificates/recognition).", url: "https://bssn.go.id/", free: true },
+    { id: "t4-ywh", title: "YesWeHack", titleEn: "YesWeHack", desc: "Platform bug bounty berbayar; ada perusahaan Indonesia seperti GoTo.", descEn: "Paid bug bounty platform; includes Indonesian companies such as GoTo.", url: "https://www.yeswehack.com/programs", free: true },
+    { id: "t4-h1", title: "HackerOne", titleEn: "HackerOne", desc: "Platform bug bounty global terbesar.", descEn: "The largest global bug bounty platform.", url: "https://www.hackerone.com/", free: true },
+    { id: "t4-bc", title: "Bugcrowd", titleEn: "Bugcrowd", desc: "Platform bug bounty global lain dengan banyak program pemula.", descEn: "Another global bug bounty platform with many beginner programs.", url: "https://www.bugcrowd.com/", free: true },
+    { id: "t4-ctftime", title: "CTFtime", titleEn: "CTFtime", desc: "Kalender lomba CTF dunia; ikut lomba untuk pengalaman dan portofolio.", descEn: "World CTF competition calendar; join events for experience and portfolio.", url: "https://ctftime.org/", free: true }
+  ]},
+  { id: "t5", title: "Tahap 5 — Profesional", titleEn: "Stage 5 — Professional", desc: "Sertifikasi dan karier: dari pemburu lepas menjadi profesional keamanan siber.", descEn: "Certification and career: from freelance hunter to cybersecurity professional.", items: [
+    { id: "t5-google", title: "Google Cybersecurity Certificate", titleEn: "Google Cybersecurity Certificate", desc: "Sertifikat pemula dari Google (Coursera) untuk masuk dunia kerja keamanan.", descEn: "Google beginner certificate (Coursera) for entering security work.", url: "https://grow.google/certificates/cybersecurity/", free: false },
+    { id: "t5-secplus", title: "CompTIA Security+", titleEn: "CompTIA Security+", desc: "Sertifikasi dasar keamanan yang diakui industri global.", descEn: "Industry-recognized foundational security certification.", url: "https://www.comptia.org/certifications/security", free: false },
+    { id: "t5-ejpt", title: "eJPT", titleEn: "eJPT", desc: "Sertifikasi uji penetrasi tingkat pemula dari INE.", descEn: "Beginner penetration-testing certification from INE.", url: "https://security.ine.com/certifications/ejpt-certification/", free: false },
+    { id: "t5-oscp", title: "OSCP", titleEn: "OSCP", desc: "Sertifikasi uji penetrasi bergengsi dari OffSec; target jangka panjang.", descEn: "Prestigious penetration-testing certification from OffSec; a long-term target.", url: "https://www.offsec.com/courses/pen-200/", free: false }
+  ]}
+];
+let learnHealth = { checkedAt: null, links: {} };
+try { learnHealth = JSON.parse(fs.readFileSync(path.join(DATA_DIR, "learn-cache.json"), "utf8")); } catch {}
+async function refreshLearnHealth() {
+  const all = [];
+  for (const st of LEARN) for (const it of st.items) all.push(it);
+  const links = {};
+  await Promise.all(all.map(async (it) => {
+    let r = await req2(it.url, { method: "HEAD", timeout: 8000, bodyCap: 0 });
+    if (r.error || [403, 405, 501].includes(r.status)) r = await req2(it.url, { timeout: 8000, bodyCap: 0 });
+    links[it.id] = { ok: !r.error && (r.status < 400 || r.status === 403), status: r.status || 0 };
+  }));
+  learnHealth = { checkedAt: nowIso(), links };
+  try { fs.writeFileSync(path.join(DATA_DIR, "learn-cache.json"), JSON.stringify(learnHealth, null, 2)); } catch {}
+  return learnHealth;
+}
+
 function programsPayload() {
   const groups = JSON.parse(JSON.stringify(PROGRAMS_BASE));
   if (programsCache && programsCache.autoItems && programsCache.autoItems.length) groups.unshift({ group: "Memberi uang — diperbarui otomatis dari YesWeHack", groupEn: "Pays money — auto-updated from YesWeHack", items: programsCache.autoItems });
+  if (programsCache && programsCache.ctfItems && programsCache.ctfItems.length) groups.push({ group: "Lomba CTF dunia — diperbarui otomatis dari CTFtime", groupEn: "World CTF competitions — auto-updated from CTFtime", items: programsCache.ctfItems });
   return { updatedAt: programsCache ? programsCache.updatedAt : null, groups };
 }
 
@@ -709,7 +907,7 @@ const server = http.createServer(async (req, res) => {
       const monthStart = new Date(); monthStart.setDate(1); monthStart.setHours(0, 0, 0, 0);
       const used = db.scans.filter((s) => s.userId === user.id && new Date(s.scannedAt) >= monthStart).length;
       if (planOf(user) === "gratis" && used >= 10) return sendJson(403, { error: "Batas paket Gratis bulan ini sudah tercapai (10 pemeriksaan). Naik ke Pro untuk tanpa batas." });
-      const job = { id: uid(), userId: user.id, target: String(url), status: "berjalan", steps: ["Koneksi HTTPS", "Pengalihan HTTP ke HTTPS", "Sertifikat TLS", "Header keamanan", "Cookie & security.txt", "Paparan & email", "Menyusun laporan"], stepIndex: 0, stepLabel: "Menyiapkan", percent: 0, cancelled: false, resultId: null };
+      const job = { id: uid(), userId: user.id, target: String(url), status: "berjalan", steps: ["Koneksi HTTPS", "Pengalihan HTTP ke HTTPS", "Sertifikat TLS", "Header keamanan", "Cookie & security.txt", "Paparan & konten", "Menyusun laporan"], stepIndex: 0, stepLabel: "Menyiapkan", percent: 0, cancelled: false, resultId: null };
       scanJobs.set(job.id, job);
       runScan(job).then(() => { lastScanOkAt = nowIso(); }).catch((e) => { job.status = "gagal"; job.error = e.message; logError("/api/scan/start", e.message); });
       return sendJson(202, { jobId: job.id });
@@ -719,7 +917,7 @@ const server = http.createServer(async (req, res) => {
       const user = needAuth(); if (!user) return;
       const job = scanJobs.get(jobMatch[1]);
       if (!job || job.userId !== user.id) return sendJson(404, { error: "Pekerjaan pemeriksaan tidak ditemukan." });
-      const STEPS_EN = ["HTTPS Connection", "HTTP to HTTPS Redirect", "TLS Certificate", "Security Headers", "Cookies & security.txt", "Exposure & email", "Building report"];
+      const STEPS_EN = ["HTTPS Connection", "HTTP to HTTPS Redirect", "TLS Certificate", "Security Headers", "Cookies & security.txt", "Exposure & content", "Building report"];
       return sendJson(200, { status: job.status, percent: job.percent, stepIndex: job.stepIndex, stepLabel: job.stepLabel, stepLabelEn: job.status === "berjalan" && job.percent === 0 && job.stepIndex === 0 ? "Preparing" : (STEPS_EN[job.stepIndex] || job.stepLabel), steps: job.steps, stepsEn: STEPS_EN, resultId: job.resultId, error: job.error || null });
     }
     const cancelMatch = u.pathname.match(/^\/api\/scan\/job\/([a-z0-9]+)\/cancel$/);
@@ -759,10 +957,10 @@ const server = http.createServer(async (req, res) => {
     }
 
     // ---------- Konfigurasi publik & status ----------
-    if (u.pathname === "/api/config" && req.method === "GET") return sendJson(200, { googleClientId: process.env.GOOGLE_CLIENT_ID || "", turnstileSiteKey: process.env.TURNSTILE_SITE_KEY || "", version: "1.5.0" });
+    if (u.pathname === "/api/config" && req.method === "GET") return sendJson(200, { googleClientId: process.env.GOOGLE_CLIENT_ID || "", turnstileSiteKey: process.env.TURNSTILE_SITE_KEY || "", version: "1.6.0" });
     if (u.pathname === "/api/status" && req.method === "GET") {
       const recentErrors = db.errors.filter((e) => Date.now() - new Date(e.at).getTime() < 3600e3).length;
-      return sendJson(200, { app: "ok", scan: lastScanOkAt ? "ok" : "belum-ada-pemeriksaan", email: (process.env.BREVO_API_KEY || process.env.RESEND_API_KEY) ? "ok" : "mode-catatan", lastScanOkAt, errorsLastHour: recentErrors, checkedAt: nowIso(), version: "1.5.0" });
+      return sendJson(200, { app: "ok", scan: lastScanOkAt ? "ok" : "belum-ada-pemeriksaan", email: (process.env.BREVO_API_KEY || process.env.RESEND_API_KEY) ? "ok" : "mode-catatan", lastScanOkAt, errorsLastHour: recentErrors, checkedAt: nowIso(), version: "1.6.0" });
     }
     if (u.pathname === "/api/admin/errors" && req.method === "GET") {
       const user = needAuth(); if (!user) return;
@@ -816,7 +1014,7 @@ const server = http.createServer(async (req, res) => {
       const monthStart = new Date(); monthStart.setDate(1); monthStart.setHours(0, 0, 0, 0);
       const used = db.scans.filter((x) => x.userId === user.id && new Date(x.scannedAt) >= monthStart).length;
       if (planOf(user) === "gratis" && used >= 10) return sendJson(403, { error: "Batas paket Gratis bulan ini tercapai." });
-      const job = { id: uid(), userId: user.id, target: String(url), status: "berjalan", steps: ["Koneksi HTTPS", "Pengalihan HTTP ke HTTPS", "Sertifikat TLS", "Header keamanan", "Cookie & security.txt", "Paparan & email", "Menyusun laporan"], stepIndex: 0, stepLabel: "Menyiapkan", percent: 0, cancelled: false, resultId: null };
+      const job = { id: uid(), userId: user.id, target: String(url), status: "berjalan", steps: ["Koneksi HTTPS", "Pengalihan HTTP ke HTTPS", "Sertifikat TLS", "Header keamanan", "Cookie & security.txt", "Paparan & konten", "Menyusun laporan"], stepIndex: 0, stepLabel: "Menyiapkan", percent: 0, cancelled: false, resultId: null };
       await runScan(job);
       const res = db.scans.find((x) => x.id === job.resultId);
       if (!res) return sendJson(500, { error: "Pemeriksaan gagal." });
@@ -919,6 +1117,10 @@ const server = http.createServer(async (req, res) => {
     }
     if (u.pathname === "/api/programs" && req.method === "GET") return sendJson(200, programsPayload());
     if (u.pathname === "/api/programs/refresh" && req.method === "POST") { await refreshPrograms(); return sendJson(200, programsPayload()); }
+    if (u.pathname === "/api/learn" && req.method === "GET") return sendJson(200, { stages: LEARN, checkedAt: learnHealth.checkedAt, links: learnHealth.links });
+    if (u.pathname === "/api/learn/refresh" && req.method === "POST") { const user = needAuth(); if (!user) return; await refreshLearnHealth(); return sendJson(200, { stages: LEARN, checkedAt: learnHealth.checkedAt, links: learnHealth.links }); }
+    if (u.pathname === "/api/learn/progress" && req.method === "GET") { const user = needAuth(); if (!user) return; return sendJson(200, { done: (db.learnProgress && db.learnProgress[user.id]) || [] }); }
+    if (u.pathname === "/api/learn/progress" && req.method === "POST") { const user = needAuth(); if (!user) return; const b = await readBody(); db.learnProgress = db.learnProgress || {}; const arr = new Set(db.learnProgress[user.id] || []); if (b.done) arr.add(String(b.itemId)); else arr.delete(String(b.itemId)); db.learnProgress[user.id] = [...arr]; saveDb(); return sendJson(200, { done: db.learnProgress[user.id] }); }
 
     if (u.pathname === "/.well-known/security.txt") {
       res.writeHead(200, { "Content-Type": "text/plain" });
@@ -939,7 +1141,7 @@ async function runScheduledScans() {
   const now = Date.now();
   for (const sch of db.schedules.filter((x) => x.active && new Date(x.nextRun).getTime() <= now)) {
     try {
-      const job = { id: uid(), userId: sch.userId, target: sch.target, status: "berjalan", percent: 0, stepIndex: 0, stepLabel: "Menyiapkan", steps: ["Koneksi HTTPS", "Pengalihan HTTP ke HTTPS", "Sertifikat TLS", "Header keamanan", "Cookie & security.txt", "Paparan & email", "Menyusun laporan"], cancelled: false };
+      const job = { id: uid(), userId: sch.userId, target: sch.target, status: "berjalan", percent: 0, stepIndex: 0, stepLabel: "Menyiapkan", steps: ["Koneksi HTTPS", "Pengalihan HTTP ke HTTPS", "Sertifikat TLS", "Header keamanan", "Cookie & security.txt", "Paparan & konten", "Menyusun laporan"], cancelled: false };
       await runScan(job);
       const res = db.scans.find((x) => x.id === job.resultId);
       sch.lastRun = nowIso(); sch.lastScore = res ? res.score : null;
@@ -967,5 +1169,6 @@ setInterval(runScheduledScans, 60 * 1000);
 server.listen(PORT, () => {
   console.log("SIAP Aman berjalan di http://localhost:" + PORT);
   refreshPrograms().then(() => console.log("Info program diperbarui otomatis."));
-  setInterval(() => refreshPrograms(), 24 * 60 * 60 * 1000);
+  setInterval(() => { refreshPrograms(); refreshLearnHealth(); }, 24 * 60 * 60 * 1000);
+  refreshLearnHealth().catch(() => {});
 });
