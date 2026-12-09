@@ -414,7 +414,16 @@ async function runScan(job) {
   else findings.push(finding("openredirect", "Pengalihan Terbuka", "lolos", "-", "Parameter pengalihan umum tidak bisa dibelokkan ke luar.", "", "", "Menguji parameter: " + redirParams.join(", "), { title: "Open Redirect", detail: "Common redirect parameters cannot be bent to external sites.", evidence: "Tested parameters: " + redirParams.join(", ") }));
   if (cancelled()) return;
   // SPF & DMARC
-  const rootDomain = host.replace(/^www\./, "");
+  const TWO_LABEL_SUFFIXES = ["co.id", "or.id", "ac.id", "sch.id", "go.id", "web.id", "my.id", "biz.id", "desa.id", "ponpes.id", "mil.id", "net.id", "co.uk", "org.uk", "com.au", "co.jp", "com.br", "co.in", "com.sg", "com.my"];
+  const SHARED_SUFFIXES = ["eu.org", "github.io", "gitlab.io", "netlify.app", "vercel.app", "herokuapp.com", "blogspot.com", "wordpress.com", "appspot.com", "firebaseapp.com", "web.app", "pages.dev", "workers.dev", "onrender.com", "cloady.io", "railway.app", "fly.dev", "surge.sh", "bitbucket.io", "ghost.io", "readthedocs.io", "azurewebsites.net", "s3.amazonaws.com", "shopify.com", "pantheonsite.io"];
+  const registrableDomain = (h) => {
+    const parts = h.replace(/^www\./, "").split(".");
+    if (parts.length <= 2) return parts.join(".");
+    const last2 = parts.slice(-2).join(".");
+    if (TWO_LABEL_SUFFIXES.includes(last2) || SHARED_SUFFIXES.includes(last2)) return parts.slice(-3).join(".");
+    return last2;
+  };
+  const rootDomain = registrableDomain(host);
   const [spfRecs, dmarcRecs] = await Promise.all([txtRecords(rootDomain), txtRecords("_dmarc." + rootDomain)]);
   const spf = spfRecs.find((x) => /^v=spf1/i.test(x)) || "";
   const dmarc = dmarcRecs.find((x) => /^v=DMARC1/i.test(x)) || "";
@@ -482,7 +491,14 @@ async function runScan(job) {
   if (cancelled()) return;
   // CAA & DNSSEC
   let caaRecs = []; let dsRecs = [];
-  try { caaRecs = await dns.resolveCaa(rootDomain); } catch { caaRecs = []; }
+  try {
+    const labels = host.replace(/^www\./, "").split(".");
+    const rootLabels = rootDomain.split(".").length;
+    for (let i = 0; i + rootLabels <= labels.length; i++) {
+      const cand = labels.slice(i).join(".");
+      try { const r = await dns.resolveCaa(cand); if (r && r.length) { caaRecs = r; break; } } catch {}
+    }
+  } catch { caaRecs = []; }
   try { dsRecs = await dns.resolveDs(rootDomain); } catch { dsRecs = []; }
   const evDns = "CAA: " + (caaRecs.length ? caaRecs.map((r) => (r.issue || r.issuewild || r.iodef || "")).filter(Boolean).join(", ") || "terpasang" : "(tidak ada)") + "\nDNSSEC (DS): " + (dsRecs.length ? "terpasang" : "(tidak ada)");
   const evDnsEn = "CAA: " + (caaRecs.length ? caaRecs.map((r) => (r.issue || r.issuewild || r.iodef || "")).filter(Boolean).join(", ") || "set" : "(none)") + "\nDNSSEC (DS): " + (dsRecs.length ? "set" : "(none)");
@@ -1019,10 +1035,10 @@ const server = http.createServer(async (req, res) => {
     }
 
     // ---------- Konfigurasi publik & status ----------
-    if (u.pathname === "/api/config" && req.method === "GET") return sendJson(200, { googleClientId: process.env.GOOGLE_CLIENT_ID || "", turnstileSiteKey: process.env.TURNSTILE_SITE_KEY || "", version: "1.8.0" });
+    if (u.pathname === "/api/config" && req.method === "GET") return sendJson(200, { googleClientId: process.env.GOOGLE_CLIENT_ID || "", turnstileSiteKey: process.env.TURNSTILE_SITE_KEY || "", version: "1.8.1" });
     if (u.pathname === "/api/status" && req.method === "GET") {
       const recentErrors = db.errors.filter((e) => Date.now() - new Date(e.at).getTime() < 3600e3).length;
-      return sendJson(200, { app: "ok", scan: lastScanOkAt ? "ok" : "belum-ada-pemeriksaan", email: (process.env.BREVO_API_KEY || process.env.RESEND_API_KEY) ? "ok" : "mode-catatan", lastScanOkAt, errorsLastHour: recentErrors, checkedAt: nowIso(), version: "1.8.0" });
+      return sendJson(200, { app: "ok", scan: lastScanOkAt ? "ok" : "belum-ada-pemeriksaan", email: (process.env.BREVO_API_KEY || process.env.RESEND_API_KEY) ? "ok" : "mode-catatan", lastScanOkAt, errorsLastHour: recentErrors, checkedAt: nowIso(), version: "1.8.1" });
     }
     if (u.pathname === "/api/admin/errors" && req.method === "GET") {
       const user = needAuth(); if (!user) return;
