@@ -643,7 +643,15 @@ async function refreshPrograms() {
     const evs = await fetchJson("https://ctftime.org/api/v1/events/?limit=14&start=" + startTs + "&finish=" + finishTs);
     if (Array.isArray(evs) && evs.length) ctfItems = evs.map((e) => ({ name: e.title + " (CTFtime)", detail: "Lomba CTF " + (e.format || "") + " mulai " + String(e.start || "").slice(0, 10) + " s.d. " + String(e.finish || "").slice(0, 10) + ". Penyelenggara: " + (e.organizers && e.organizers[0] ? e.organizers[0].name : "-") + ".", detailEn: (e.format || "") + " CTF competition from " + String(e.start || "").slice(0, 10) + " to " + String(e.finish || "").slice(0, 10) + ". Organizer: " + (e.organizers && e.organizers[0] ? e.organizers[0].name : "-") + ".", url: e.ctftime_url || e.url || "https://ctftime.org/" }));
   } catch {}
-  programsCache = { updatedAt: nowIso(), autoItems, ctfItems };
+  const linkHealth = {};
+  const baseUrls = [];
+  for (const g of PROGRAMS_BASE) for (const it of (g.items || [])) if (it.url) baseUrls.push(it.url);
+  await Promise.all([...new Set(baseUrls)].map(async (url) => {
+    let r = await req2(url, { method: "HEAD", timeout: 8000, bodyCap: 0 });
+    if (r.error || [403, 405, 501].includes(r.status)) r = await req2(url, { timeout: 8000, bodyCap: 0 });
+    linkHealth[url] = !r.error && (r.status < 400 || r.status === 403);
+  }));
+  programsCache = { updatedAt: nowIso(), autoItems, ctfItems, linkHealth };
   try { fs.writeFileSync(CACHE_FILE, JSON.stringify(programsCache, null, 2)); } catch {}
   return programsCache;
 }
@@ -651,39 +659,39 @@ async function refreshPrograms() {
 // ---------- Belajar keamanan siber (kurikulum + cek tautan otomatis) ----------
 const LEARN = [
   { id: "t0", title: "Tahap 0 — Mulai dari Nol", titleEn: "Stage 0 — Starting from Zero", desc: "Untuk yang benar-benar awam: paham dulu apa itu internet, web, dan komputer.", descEn: "For complete beginners: first understand the internet, the web, and computers.", items: [
-    { id: "t0-web", title: "Cara kerja web", titleEn: "How the web works", desc: "Penjelasan MDN (Mozilla) tentang browser, server, dan halaman web. Baca pelan-pelan.", descEn: "MDN (Mozilla) explains browsers, servers, and web pages. Read slowly.", url: "https://developer.mozilla.org/id/docs/Learn_web_development/Getting_started/Web_standards/How_the_web_works", free: true },
-    { id: "t0-komputer", title: "Dasar komputer", titleEn: "Computer basics", desc: "GCFLearnFree: berkas, folder, sistem operasi, dan internet dasar.", descEn: "GCFLearnFree: files, folders, operating systems, and internet basics.", url: "https://edu.gcfglobal.org/en/computerbasics/", free: true },
-    { id: "t0-inggris", title: "Bahasa Inggris teknis dasar", titleEn: "Basic technical English", desc: "Hampir semua materi keamanan berbahasa Inggris. Latih kosakata teknis sedikit demi sedikit.", descEn: "Almost all security material is in English. Build technical vocabulary little by little.", url: "https://www.duolingo.com/", free: true }
+    { id: "t0-web", title: "Cara kerja web", titleEn: "How the web works", desc: "Penjelasan MDN (Mozilla) tentang browser, server, dan halaman web. Baca pelan-pelan.", descEn: "MDN (Mozilla) explains browsers, servers, and web pages. Read slowly.", url: "https://developer.mozilla.org/id/docs/Learn_web_development/Getting_started/Web_standards/How_the_web_works", fallback: "https://developer.mozilla.org/en-US/docs/Learn_web_development/Getting_started/Web_standards/How_the_web_works", free: true },
+    { id: "t0-komputer", title: "Dasar komputer", titleEn: "Computer basics", desc: "GCFLearnFree: berkas, folder, sistem operasi, dan internet dasar.", descEn: "GCFLearnFree: files, folders, operating systems, and internet basics.", url: "https://edu.gcfglobal.org/en/computerbasics/", fallback: "https://edu.gcfglobal.org/en/", free: true },
+    { id: "t0-inggris", title: "Bahasa Inggris teknis dasar", titleEn: "Basic technical English", desc: "Hampir semua materi keamanan berbahasa Inggris. Latih kosakata teknis sedikit demi sedikit.", descEn: "Almost all security material is in English. Build technical vocabulary little by little.", url: "https://www.duolingo.com/", fallback: "https://www.duolingo.com/learn", free: true }
   ]},
   { id: "t1", title: "Tahap 1 — Fondasi IT & Jaringan", titleEn: "Stage 1 — IT & Networking Foundations", desc: "Fondasi wajib: jaringan, HTTP, dan Linux. Tanpa ini, celah web tidak akan masuk akal.", descEn: "Essential foundations: networking, HTTP, and Linux. Without these, web flaws will not make sense.", items: [
-    { id: "t1-thm", title: "TryHackMe Pre-Security", titleEn: "TryHackMe Pre-Security", desc: "Jalur pemula interaktif: jaringan, web, Linux, Windows. Buat akun gratis.", descEn: "Interactive beginner path: networking, web, Linux, Windows. Free account.", url: "https://tryhackme.com/path/outline/presecurity", free: true },
-    { id: "t1-http", title: "HTTP dasar (MDN)", titleEn: "HTTP basics (MDN)", desc: "Metode, header, status code, cookie — bahasa yang dipakai browser dan server.", descEn: "Methods, headers, status codes, cookies — the language browsers and servers speak.", url: "https://developer.mozilla.org/id/docs/Web/HTTP", free: true },
-    { id: "t1-linux", title: "Linux Journey", titleEn: "Linux Journey", desc: "Belajar Linux dari nol sampai baris perintah dan jaringan.", descEn: "Learn Linux from zero to the command line and networking.", url: "https://linuxjourney.com/", free: true },
-    { id: "t1-bandit", title: "OverTheWire Bandit", titleEn: "OverTheWire Bandit", desc: "Latihan Linux berbentuk permainan level demi level lewat SSH.", descEn: "Level-by-level Linux practice game over SSH.", url: "https://overthewire.org/wargames/bandit/", free: true }
+    { id: "t1-thm", title: "TryHackMe Pre-Security", titleEn: "TryHackMe Pre-Security", desc: "Jalur pemula interaktif: jaringan, web, Linux, Windows. Buat akun gratis.", descEn: "Interactive beginner path: networking, web, Linux, Windows. Free account.", url: "https://tryhackme.com/path/outline/presecurity", fallback: "https://tryhackme.com/", free: true },
+    { id: "t1-http", title: "HTTP dasar (MDN)", titleEn: "HTTP basics (MDN)", desc: "Metode, header, status code, cookie — bahasa yang dipakai browser dan server.", descEn: "Methods, headers, status codes, cookies — the language browsers and servers speak.", url: "https://developer.mozilla.org/id/docs/Web/HTTP", fallback: "https://developer.mozilla.org/en-US/docs/Web/HTTP", free: true },
+    { id: "t1-linux", title: "Linux Journey", titleEn: "Linux Journey", desc: "Belajar Linux dari nol sampai baris perintah dan jaringan.", descEn: "Learn Linux from zero to the command line and networking.", url: "https://linuxjourney.com/", fallback: "https://linuxjourney.com/lesson/the-shell", free: true },
+    { id: "t1-bandit", title: "OverTheWire Bandit", titleEn: "OverTheWire Bandit", desc: "Latihan Linux berbentuk permainan level demi level lewat SSH.", descEn: "Level-by-level Linux practice game over SSH.", url: "https://overthewire.org/wargames/bandit/", fallback: "https://overthewire.org/wargames/", free: true }
   ]},
   { id: "t2", title: "Tahap 2 — Keamanan Web", titleEn: "Stage 2 — Web Security", desc: "Inti bug bounty: memahami celah web satu per satu.", descEn: "The core of bug bounty: understanding web flaws one by one.", items: [
-    { id: "t2-owasp", title: "OWASP Top 10", titleEn: "OWASP Top 10", desc: "Daftar 10 risiko keamanan web terpenting menurut OWASP. Hafalkan kategorinya.", descEn: "The 10 most important web security risks per OWASP. Learn the categories.", url: "https://owasp.org/Top10/", free: true },
-    { id: "t2-portswigger", title: "PortSwigger Academy", titleEn: "PortSwigger Academy", desc: "Materi + lab gratis terbaik: XSS, SQL injection, CSRF, kontrol akses, dan banyak lagi.", descEn: "The best free material + labs: XSS, SQL injection, CSRF, access control, and more.", url: "https://portswigger.net/web-security", free: true },
-    { id: "t2-hacker101", title: "Hacker101", titleEn: "Hacker101", desc: "Video dan CTF pemula dari tim HackerOne.", descEn: "Beginner videos and CTFs from the HackerOne team.", url: "https://www.hacker101.com/", free: true }
+    { id: "t2-owasp", title: "OWASP Top 10", titleEn: "OWASP Top 10", desc: "Daftar 10 risiko keamanan web terpenting menurut OWASP. Hafalkan kategorinya.", descEn: "The 10 most important web security risks per OWASP. Learn the categories.", url: "https://owasp.org/Top10/", fallback: "https://owasp.org/www-project-top-ten/", free: true },
+    { id: "t2-portswigger", title: "PortSwigger Academy", titleEn: "PortSwigger Academy", desc: "Materi + lab gratis terbaik: XSS, SQL injection, CSRF, kontrol akses, dan banyak lagi.", descEn: "The best free material + labs: XSS, SQL injection, CSRF, access control, and more.", url: "https://portswigger.net/web-security", fallback: "https://portswigger.net/web-security/all-topics", free: true },
+    { id: "t2-hacker101", title: "Hacker101", titleEn: "Hacker101", desc: "Video dan CTF pemula dari tim HackerOne.", descEn: "Beginner videos and CTFs from the HackerOne team.", url: "https://www.hacker101.com/", fallback: "https://www.hacker101.com/videos", free: true }
   ]},
   { id: "t3", title: "Tahap 3 — Lab Legal", titleEn: "Stage 3 — Legal Labs", desc: "Berlatih menyerang di tempat yang memang disediakan untuk itu. Hanya di sini serangan boleh dilakukan.", descEn: "Practice attacking where it is provided for that purpose. Attacks are only allowed here.", items: [
-    { id: "t3-labs", title: "Lab PortSwigger", titleEn: "PortSwigger Labs", desc: "Selesaikan lab per topik: mulai XSS dan SQLi tingkat pemula.", descEn: "Finish labs per topic: start with beginner XSS and SQLi.", url: "https://portswigger.net/web-security/all-labs", free: true },
-    { id: "t3-pico", title: "picoCTF", titleEn: "picoCTF", desc: "CTF ramah pemula dari Carnegie Mellon, latihan sepanjang tahun.", descEn: "Beginner-friendly CTF from Carnegie Mellon, practice all year.", url: "https://picoctf.org/", free: true },
-    { id: "t3-dvwa", title: "DVWA", titleEn: "DVWA", desc: "Aplikasi web sengaja rentan untuk latihan di komputermu sendiri.", descEn: "A deliberately vulnerable web app to practice on your own machine.", url: "https://github.com/digininja/DVWA", free: true },
-    { id: "t3-htb", title: "Hack The Box", titleEn: "Hack The Box", desc: "Mesin dan tantangan latihan tingkat lanjut.", descEn: "Advanced practice machines and challenges.", url: "https://www.hackthebox.com/", free: true }
+    { id: "t3-labs", title: "Lab PortSwigger", titleEn: "PortSwigger Labs", desc: "Selesaikan lab per topik: mulai XSS dan SQLi tingkat pemula.", descEn: "Finish labs per topic: start with beginner XSS and SQLi.", url: "https://portswigger.net/web-security/all-labs", fallback: "https://portswigger.net/web-security", free: true },
+    { id: "t3-pico", title: "picoCTF", titleEn: "picoCTF", desc: "CTF ramah pemula dari Carnegie Mellon, latihan sepanjang tahun.", descEn: "Beginner-friendly CTF from Carnegie Mellon, practice all year.", url: "https://picoctf.org/", fallback: "https://picoctf.org/resources", free: true },
+    { id: "t3-dvwa", title: "DVWA", titleEn: "DVWA", desc: "Aplikasi web sengaja rentan untuk latihan di komputermu sendiri.", descEn: "A deliberately vulnerable web app to practice on your own machine.", url: "https://github.com/digininja/DVWA", fallback: "https://github.com/digininja/DVWA/blob/master/README.md", free: true },
+    { id: "t3-htb", title: "Hack The Box", titleEn: "Hack The Box", desc: "Mesin dan tantangan latihan tingkat lanjut.", descEn: "Advanced practice machines and challenges.", url: "https://www.hackthebox.com/", fallback: "https://app.hackthebox.com/", free: true }
   ]},
   { id: "t4", title: "Tahap 4 — Berburu Bug Bounty", titleEn: "Stage 4 — Bug Bounty Hunting", desc: "Masuk dunia nyata lewat jalur resmi. Hanya uji dalam ruang lingkup program atau izin tertulis.", descEn: "Enter the real world through official channels. Only test within program scope or written permission.", items: [
-    { id: "t4-bssn", title: "BSSN VVDP/VVIP", titleEn: "BSSN VVDP/VVIP", desc: "Program pelaporan celah sistem negara Indonesia (sertifikat/penghargaan).", descEn: "Indonesia state-system vulnerability reporting program (certificates/recognition).", url: "https://bssn.go.id/", free: true },
-    { id: "t4-ywh", title: "YesWeHack", titleEn: "YesWeHack", desc: "Platform bug bounty berbayar; ada perusahaan Indonesia seperti GoTo.", descEn: "Paid bug bounty platform; includes Indonesian companies such as GoTo.", url: "https://www.yeswehack.com/programs", free: true },
-    { id: "t4-h1", title: "HackerOne", titleEn: "HackerOne", desc: "Platform bug bounty global terbesar.", descEn: "The largest global bug bounty platform.", url: "https://www.hackerone.com/", free: true },
-    { id: "t4-bc", title: "Bugcrowd", titleEn: "Bugcrowd", desc: "Platform bug bounty global lain dengan banyak program pemula.", descEn: "Another global bug bounty platform with many beginner programs.", url: "https://www.bugcrowd.com/", free: true },
-    { id: "t4-ctftime", title: "CTFtime", titleEn: "CTFtime", desc: "Kalender lomba CTF dunia; ikut lomba untuk pengalaman dan portofolio.", descEn: "World CTF competition calendar; join events for experience and portfolio.", url: "https://ctftime.org/", free: true }
+    { id: "t4-bssn", title: "BSSN VVDP/VVIP", titleEn: "BSSN VVDP/VVIP", desc: "Program pelaporan celah sistem negara Indonesia (sertifikat/penghargaan).", descEn: "Indonesia state-system vulnerability reporting program (certificates/recognition).", url: "https://bssn.go.id/", fallback: "https://www.bssn.go.id/", free: true },
+    { id: "t4-ywh", title: "YesWeHack", titleEn: "YesWeHack", desc: "Platform bug bounty berbayar; ada perusahaan Indonesia seperti GoTo.", descEn: "Paid bug bounty platform; includes Indonesian companies such as GoTo.", url: "https://www.yeswehack.com/programs", fallback: "https://www.yeswehack.com/", free: true },
+    { id: "t4-h1", title: "HackerOne", titleEn: "HackerOne", desc: "Platform bug bounty global terbesar.", descEn: "The largest global bug bounty platform.", url: "https://www.hackerone.com/", fallback: "https://hackerone.com/", free: true },
+    { id: "t4-bc", title: "Bugcrowd", titleEn: "Bugcrowd", desc: "Platform bug bounty global lain dengan banyak program pemula.", descEn: "Another global bug bounty platform with many beginner programs.", url: "https://www.bugcrowd.com/", fallback: "https://bugcrowd.com/", free: true },
+    { id: "t4-ctftime", title: "CTFtime", titleEn: "CTFtime", desc: "Kalender lomba CTF dunia; ikut lomba untuk pengalaman dan portofolio.", descEn: "World CTF competition calendar; join events for experience and portfolio.", url: "https://ctftime.org/", fallback: "https://ctftime.org/event/list/upcoming", free: true }
   ]},
   { id: "t5", title: "Tahap 5 — Profesional", titleEn: "Stage 5 — Professional", desc: "Sertifikasi dan karier: dari pemburu lepas menjadi profesional keamanan siber.", descEn: "Certification and career: from freelance hunter to cybersecurity professional.", items: [
-    { id: "t5-google", title: "Google Cybersecurity Certificate", titleEn: "Google Cybersecurity Certificate", desc: "Sertifikat pemula dari Google (Coursera) untuk masuk dunia kerja keamanan.", descEn: "Google beginner certificate (Coursera) for entering security work.", url: "https://grow.google/certificates/cybersecurity/", free: false },
-    { id: "t5-secplus", title: "CompTIA Security+", titleEn: "CompTIA Security+", desc: "Sertifikasi dasar keamanan yang diakui industri global.", descEn: "Industry-recognized foundational security certification.", url: "https://www.comptia.org/certifications/security", free: false },
-    { id: "t5-ejpt", title: "eJPT", titleEn: "eJPT", desc: "Sertifikasi uji penetrasi tingkat pemula dari INE.", descEn: "Beginner penetration-testing certification from INE.", url: "https://security.ine.com/certifications/ejpt-certification/", free: false },
-    { id: "t5-oscp", title: "OSCP", titleEn: "OSCP", desc: "Sertifikasi uji penetrasi bergengsi dari OffSec; target jangka panjang.", descEn: "Prestigious penetration-testing certification from OffSec; a long-term target.", url: "https://www.offsec.com/courses/pen-200/", free: false }
+    { id: "t5-google", title: "Google Cybersecurity Certificate", titleEn: "Google Cybersecurity Certificate", desc: "Sertifikat pemula dari Google (Coursera) untuk masuk dunia kerja keamanan.", descEn: "Google beginner certificate (Coursera) for entering security work.", url: "https://grow.google/certificates/cybersecurity/", fallback: "https://www.coursera.org/professional-certificates/google-cybersecurity", free: false },
+    { id: "t5-secplus", title: "CompTIA Security+", titleEn: "CompTIA Security+", desc: "Sertifikasi dasar keamanan yang diakui industri global.", descEn: "Industry-recognized foundational security certification.", url: "https://www.comptia.org/certifications/security", fallback: "https://www.comptia.org/certifications", free: false },
+    { id: "t5-ejpt", title: "eJPT", titleEn: "eJPT", desc: "Sertifikasi uji penetrasi tingkat pemula dari INE.", descEn: "Beginner penetration-testing certification from INE.", url: "https://security.ine.com/certifications/ejpt-certification/", fallback: "https://security.ine.com/", free: false },
+    { id: "t5-oscp", title: "OSCP", titleEn: "OSCP", desc: "Sertifikasi uji penetrasi bergengsi dari OffSec; target jangka panjang.", descEn: "Prestigious penetration-testing certification from OffSec; a long-term target.", url: "https://www.offsec.com/courses/pen-200/", fallback: "https://www.offsec.com/courses/", free: false }
   ]}
 ];
 let learnHealth = { checkedAt: null, links: {} };
@@ -692,10 +700,19 @@ async function refreshLearnHealth() {
   const all = [];
   for (const st of LEARN) for (const it of st.items) all.push(it);
   const links = {};
+  const alive = async (url) => {
+    let r = await req2(url, { method: "HEAD", timeout: 8000, bodyCap: 0 });
+    if (r.error || [403, 405, 501].includes(r.status)) r = await req2(url, { timeout: 8000, bodyCap: 0 });
+    return { ok: !r.error && (r.status < 400 || r.status === 403), status: r.status || 0 };
+  };
   await Promise.all(all.map(async (it) => {
-    let r = await req2(it.url, { method: "HEAD", timeout: 8000, bodyCap: 0 });
-    if (r.error || [403, 405, 501].includes(r.status)) r = await req2(it.url, { timeout: 8000, bodyCap: 0 });
-    links[it.id] = { ok: !r.error && (r.status < 400 || r.status === 403), status: r.status || 0 };
+    const first = await alive(it.url);
+    if (first.ok) { links[it.id] = { ok: true, status: first.status, effective: it.url, via: "utama" }; return; }
+    if (it.fallback) {
+      const fb = await alive(it.fallback);
+      if (fb.ok) { links[it.id] = { ok: true, status: fb.status, effective: it.fallback, via: "cadangan" }; return; }
+    }
+    links[it.id] = { ok: false, status: first.status, effective: "https://web.archive.org/web/" + it.url, via: "arsip" };
   }));
   learnHealth = { checkedAt: nowIso(), links };
   try { fs.writeFileSync(path.join(DATA_DIR, "learn-cache.json"), JSON.stringify(learnHealth, null, 2)); } catch {}
@@ -706,7 +723,7 @@ function programsPayload() {
   const groups = JSON.parse(JSON.stringify(PROGRAMS_BASE));
   if (programsCache && programsCache.autoItems && programsCache.autoItems.length) groups.unshift({ group: "Memberi uang — diperbarui otomatis dari YesWeHack", groupEn: "Pays money — auto-updated from YesWeHack", items: programsCache.autoItems });
   if (programsCache && programsCache.ctfItems && programsCache.ctfItems.length) groups.push({ group: "Lomba CTF dunia — diperbarui otomatis dari CTFtime", groupEn: "World CTF competitions — auto-updated from CTFtime", items: programsCache.ctfItems });
-  return { updatedAt: programsCache ? programsCache.updatedAt : null, groups };
+  return { updatedAt: programsCache ? programsCache.updatedAt : null, groups, linkHealth: (programsCache && programsCache.linkHealth) || {} };
 }
 
 // ---------- Server ----------
@@ -957,10 +974,10 @@ const server = http.createServer(async (req, res) => {
     }
 
     // ---------- Konfigurasi publik & status ----------
-    if (u.pathname === "/api/config" && req.method === "GET") return sendJson(200, { googleClientId: process.env.GOOGLE_CLIENT_ID || "", turnstileSiteKey: process.env.TURNSTILE_SITE_KEY || "", version: "1.6.0" });
+    if (u.pathname === "/api/config" && req.method === "GET") return sendJson(200, { googleClientId: process.env.GOOGLE_CLIENT_ID || "", turnstileSiteKey: process.env.TURNSTILE_SITE_KEY || "", version: "1.6.1" });
     if (u.pathname === "/api/status" && req.method === "GET") {
       const recentErrors = db.errors.filter((e) => Date.now() - new Date(e.at).getTime() < 3600e3).length;
-      return sendJson(200, { app: "ok", scan: lastScanOkAt ? "ok" : "belum-ada-pemeriksaan", email: (process.env.BREVO_API_KEY || process.env.RESEND_API_KEY) ? "ok" : "mode-catatan", lastScanOkAt, errorsLastHour: recentErrors, checkedAt: nowIso(), version: "1.6.0" });
+      return sendJson(200, { app: "ok", scan: lastScanOkAt ? "ok" : "belum-ada-pemeriksaan", email: (process.env.BREVO_API_KEY || process.env.RESEND_API_KEY) ? "ok" : "mode-catatan", lastScanOkAt, errorsLastHour: recentErrors, checkedAt: nowIso(), version: "1.6.1" });
     }
     if (u.pathname === "/api/admin/errors" && req.method === "GET") {
       const user = needAuth(); if (!user) return;
@@ -1168,7 +1185,7 @@ async function runScheduledScans() {
 setInterval(runScheduledScans, 60 * 1000);
 server.listen(PORT, () => {
   console.log("SIAP Aman berjalan di http://localhost:" + PORT);
-  refreshPrograms().then(() => console.log("Info program diperbarui otomatis."));
+  refreshPrograms().then(() => console.log("Info program diperbarui otomatis.")).catch(() => {});
   setInterval(() => { refreshPrograms(); refreshLearnHealth(); }, 24 * 60 * 60 * 1000);
   refreshLearnHealth().catch(() => {});
 });
