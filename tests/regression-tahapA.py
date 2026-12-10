@@ -117,3 +117,8 @@ ck("R3: pil nav aktif putih", ".nav a.on,.nav a.on:visited{color:#fff!important"
 ck("R3: Turnstile render ulang aman", "turnstile.remove(tsWidgetId)" in _app and "box.isConnected" in _app)
 ck("R3: gulir ke atas saat pindah", "window.scrollTo(0,0)" in _app)
 print(f"\nPUTARAN 3 STATIS: {ok} lulus kumulatif, {fail} gagal")
+
+# --- Pemeriksaan tetap putaran mata 4 (2026-12-11) ---
+ck("R4: Turnstile wadah segar + applyTheme", "replaceWith(fresh)" in _app and "initTurnstile();" in _app.split("function applyTheme")[1][:1200])
+ck("R4: label status ramah", "Belum ada pemeriksaan" in _app)
+print(f"\nPUTARAN 4 STATIS: {ok} lulus kumulatif, {fail} gagal")
