@@ -34,7 +34,7 @@ a:not(.btn):not(.menu){color:var(--ok)}a:not(.btn):not(.menu):visited{color:var(
 .topbar img{height:34px}
 .nav{display:flex;gap:6px;flex-wrap:wrap}
 .nav a{color:var(--muted);text-decoration:none;font-size:14px;padding:12px 12px;border-radius:8px;display:inline-flex;align-items:center;min-height:44px}
-.nav a.on{color:var(--text);background:var(--card)}
+.nav a.on{color:#fff;background:#0d7a34}
 h1{font-size:28px;margin:14px 0 8px;line-height:1.25}
 h2{font-size:21px;margin:18px 0 8px}
 h3{font-size:17px;margin:14px 0 8px}
@@ -201,7 +201,7 @@ footer a{display:inline-block;padding:12px 6px}
 .sumchip{border-radius:999px;padding:7px 14px;font-weight:700;font-size:14px;color:#14181a}
 .sumchip.gagal{background:#ff6b6b}.sumchip.peringatan{background:#ffb020}.sumchip.lolos{background:#2fd08c}.sumchip.info{background:#90a4ae}
 .filtrow{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
-.filtrow button{width:auto;min-height:44px;padding:9px 16px;background:var(--chip,#232b27);color:var(--text);border:1px solid var(--line)}
+.filtrow button{width:auto;min-height:44px;padding:9px 16px;background:var(--card);color:var(--text);border:1px solid var(--line)}
 .filtrow button.on{background:#0d7a34;color:#fff;border-color:#0d7a34}
 .progbar{height:10px;border-radius:6px;background:var(--line);overflow:hidden;margin:8px 0 6px}
 .progbar i{display:block;height:100%;background:#0d7a34;border-radius:6px}
@@ -218,6 +218,14 @@ h3+p.muted{margin-top:6px}
 .card>*:last-child{margin-bottom:0}
 .installBtn{display:none;width:auto;min-height:44px;padding:9px 16px;margin:10px auto 0}
 .installBtn.show{display:block}
+body{display:flex;flex-direction:column;min-height:100vh}
+#app{flex:1 0 auto;width:100%}
+footer{margin-top:auto}
+.featgrid .card{display:flex;flex-direction:column}
+.featgrid .card p:last-child{margin-top:auto;padding-top:8px}
+.pricegrid .card{display:flex;flex-direction:column}
+.pricegrid .card .btn{margin-top:auto}
+@media(min-width:900px){.whygrid{grid-template-columns:repeat(4,1fr)}}
 </style>
 </head>
 <body>
