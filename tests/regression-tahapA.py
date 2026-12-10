@@ -96,3 +96,7 @@ ck("D: service worker ada & berstrategi", _sw.exists() and "skipWaiting" in _sw.
 ck("D: registrasi SW + tombol pasang", "serviceWorker" in _app and "beforeinstallprompt" in _app and "installBtn" in _app)
 ck("D: apple-touch-icon", "apple-touch-icon" in _idx)
 print(f"\nTAHAP D STATIS: {ok} lulus kumulatif, {fail} gagal")
+_swtxt = _sw.read_text(encoding="utf-8") if _sw.exists() else ""
+ck("D2: nama logo putih benar di SW", "logo-wordmark-putih.webp" in _swtxt and "logo-wordmark-white" not in _swtxt)
+ck("D2: simpan cangkang per-berkas", "c.add(u).catch" in _swtxt)
+print(f"\nTAHAP D2 STATIS: {ok} lulus kumulatif, {fail} gagal")
