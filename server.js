@@ -14,7 +14,7 @@ const crypto = require("crypto");
 const { URL } = require("url");
 
 const PORT = process.env.PORT || 3000;
-const APP_VERSION = "1.9.0";
+const APP_VERSION = "1.10.0";
 const APP_URL = process.env.APP_URL || ("http://localhost:" + PORT);
 const PUBLIC_DIR = path.join(__dirname, "public");
 const DATA_DIR = process.env.DATA_DIR || __dirname;
@@ -915,7 +915,8 @@ function reportTextEn(r) {
     lines.push("", "CHANGES SINCE PREVIOUS SCAN (score " + r.changes.prevScore + " → " + r.score + "):");
     for (const t of r.changes.fixedFindings) lines.push("- FIXED: " + (t.titleEn || t.title || t));
     for (const t of r.changes.newFindings) lines.push("- NEW: " + (t.titleEn || t.title || t));
-    if (!r.changes.fixedFindings.length && !r.changes.newFindings.length) lines.push("- No finding changes.");
+    for (const t of (r.changes.severityChanges || [])) lines.push("- CHANGED: " + (t.titleEn || t.title || t) + " (" + t.from + " -> " + t.to + ")");
+    if (!r.changes.fixedFindings.length && !r.changes.newFindings.length && !(r.changes.severityChanges || []).length) lines.push("- No finding changes.");
   }
   lines.push("", "This scan was passive/non-intrusive, reading only the site's public responses, within an official bug bounty program scope.");
   return lines.join("\n");
@@ -934,7 +935,8 @@ function reportText(r) {
     lines.push("", "PERUBAHAN DARI PEMERIKSAAN SEBELUMNYA (skor " + r.changes.prevScore + " → " + r.score + "):");
     for (const t of r.changes.fixedFindings) lines.push("- DIPERBAIKI: " + (t.title || t));
     for (const t of r.changes.newFindings) lines.push("- BARU: " + (t.title || t));
-    if (!r.changes.fixedFindings.length && !r.changes.newFindings.length) lines.push("- Tidak ada perubahan temuan.");
+    for (const t of (r.changes.severityChanges || [])) lines.push("- BERUBAH: " + (t.title || t) + " (" + t.from + " -> " + t.to + ")");
+    if (!r.changes.fixedFindings.length && !r.changes.newFindings.length && !(r.changes.severityChanges || []).length) lines.push("- Tidak ada perubahan temuan.");
   }
   lines.push("", "Pemeriksaan dilakukan secara pasif/non-intrusif, hanya membaca respons publik situs, dalam ruang lingkup program bug bounty resmi.");
   return lines.join("\n");
