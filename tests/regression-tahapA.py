@@ -122,3 +122,13 @@ print(f"\nPUTARAN 3 STATIS: {ok} lulus kumulatif, {fail} gagal")
 ck("R4: Turnstile wadah segar + applyTheme", "replaceWith(fresh)" in _app and "initTurnstile();" in _app.split("function applyTheme")[1][:1200])
 ck("R4: label status ramah", "Belum ada pemeriksaan" in _app)
 print(f"\nPUTARAN 4 STATIS: {ok} lulus kumulatif, {fail} gagal")
+
+# --- Pemeriksaan tetap sapuan final (2026-12-11) ---
+ck("F: spasi tingkat jelas", 'tingkat")}: ' in _app)
+ck("F: tanggal bukti lama lokal", "GMT/g" in _app)
+ck("F: navigasi dari /r/ berfungsi", "pm&&!location.hash" in _app and "onPublic" in _app)
+ck("F: logo Tentang ikut tema", 'id="aboutLogo" src="${document.documentElement.dataset.theme' in _app)
+_srv2 = pathlib.Path(__file__).resolve().parent.parent.joinpath("server.js").read_text(encoding="utf-8")
+ck("F: hadiah & tanggal Program rapi", "fmtTglId" in _srv2 and '"?"' not in _srv2.split("bounty_reward_min")[1][:400])
+ck("F: ruang widget dicadangkan", "#tsBox{min-height:65px}" in _idx)
+print(f"\nSAPUAN FINAL STATIS: {ok} lulus kumulatif, {fail} gagal")
