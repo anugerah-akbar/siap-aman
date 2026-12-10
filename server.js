@@ -14,7 +14,7 @@ const crypto = require("crypto");
 const { URL } = require("url");
 
 const PORT = process.env.PORT || 3000;
-const APP_VERSION = "1.12.4";
+const APP_VERSION = "1.12.5";
 const APP_URL = process.env.APP_URL || ("http://localhost:" + PORT);
 const PUBLIC_DIR = path.join(__dirname, "public");
 const DATA_DIR = process.env.DATA_DIR || __dirname;
@@ -1507,8 +1507,9 @@ const server = http.createServer(async (req, res) => {
     }
     if (u.pathname === "/api/scan/anon/start" && req.method === "POST") {
       if (rateLimited("anon|" + clientIp(req), 5, 86400e3)) return sendJson(429, { error: "Batas pindai gratis tanpa akun hari ini tercapai (5x). Daftar gratis untuk melanjutkan.", code: "scan.anonRate" });
-      const { url, authorized } = await readBody();
+      const { url, authorized, turnstileToken } = await readBody();
       if (!authorized) return sendJson(400, { error: "Centang pernyataan izin dulu: situs milikmu atau masuk ruang lingkup program resmi.", code: "scan.needConsent" });
+      if (!(await checkTurnstile(turnstileToken, clientIp(req)))) return sendJson(400, { error: "Verifikasi anti-bot gagal. Muat ulang halaman dan coba lagi.", code: "auth.turnstile" });
       const vt = await validateTarget(url);
       if (vt.error) return sendJson(400, { error: vt.error, code: vt.code });
       const runningAll = [...scanJobs.values()].filter((j) => j.status === "berjalan").length;
