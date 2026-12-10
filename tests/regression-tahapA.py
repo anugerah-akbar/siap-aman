@@ -81,3 +81,11 @@ ck("B: summary 44px", "summary{min-height:44px" in _idx)
 ck("B: tombol kontras AA", "background:#0d7a34" in _idx)
 ck("B: nav bawah label 2 baris", "font-size:11px;line-height:1.15" in _idx)
 print(f"\nTAHAP B STATIS: {ok} lulus kumulatif, {fail} gagal")
+
+# --- Pemeriksaan tetap Tahap C (statis, 2026-12-10) ---
+ck("C: kisi Beranda 2x2", "whygrid" in _app and "whygrid" in _idx)
+ck("C: ringkasan+saringan temuan", "findingsBlock" in _app and "data-filt" in _app and "sumchip" in _idx)
+ck("C: Belajar satu lencana", "badge purple" not in _app and "progbar" in _app)
+ck("C: nominal Kisah sejajar", "storyhead" in _app and "class=\"amt\"" in _app)
+ck("C: kerangka muat", _app.count('class="skel"') >= 8 and 'L("Memuat…' not in _app)
+print(f"\nTAHAP C STATIS: {ok} lulus kumulatif, {fail} gagal")
