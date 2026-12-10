@@ -14,7 +14,7 @@ const crypto = require("crypto");
 const { URL } = require("url");
 
 const PORT = process.env.PORT || 3000;
-const APP_VERSION = "1.12.3";
+const APP_VERSION = "1.12.4";
 const APP_URL = process.env.APP_URL || ("http://localhost:" + PORT);
 const PUBLIC_DIR = path.join(__dirname, "public");
 const DATA_DIR = process.env.DATA_DIR || __dirname;
@@ -837,7 +837,7 @@ async function runScan(job) {
   else findings.push(finding("tlsrpt", "TLS-RPT (Laporan Enkripsi Email)", "info", "-", "Domain tidak punya server email (MX), TLS-RPT tidak relevan.", "", "", "MX tidak ditemukan untuk " + rootDomain, { title: "TLS-RPT (Email Encryption Reporting)", detail: "The domain has no mail server (MX); TLS-RPT is not relevant.", evidence: "No MX found for " + rootDomain }));
 
   // --- Blacklist ---
-  const blHits = [], blChecked = [], blErrors = [];
+  const blHits = [], blChecked = [], blErrors = [], blHistorical = [];
   const dbl = await dohA(rootDomain + ".dbl.spamhaus.org");
   if (dbl === null) blErrors.push("Spamhaus DBL"); else { blChecked.push("Spamhaus DBL"); if (dbl.some((a) => a.startsWith("127.0.1."))) blHits.push("Spamhaus DBL (" + dbl.join(", ") + ")"); }
   const surbl = await dohA(rootDomain + ".multi.surbl.org");
@@ -855,12 +855,18 @@ async function runScan(job) {
       const res = await fetch("https://urlhaus-api.abuse.ch/v1/host/", { method: "POST", headers: { "Auth-Key": process.env.URLHAUS_AUTH_KEY, "Content-Type": "application/x-www-form-urlencoded" }, body: "host=" + encodeURIComponent(rootDomain), signal: ctrl.signal });
       clearTimeout(tt);
       const j = await res.json().catch(() => null);
-      if (j && j.query_status === "ok") { blChecked.push("URLhaus"); blHits.push("URLhaus: " + (j.url_count || "?") + " URL malware tercatat untuk host ini"); }
+      if (j && j.query_status === "ok") {
+        blChecked.push("URLhaus");
+        const onlineUrls = (j.urls || []).filter((x) => x.url_status === "online");
+        if (onlineUrls.length) blHits.push("URLhaus: " + onlineUrls.length + " URL malware AKTIF (online) tercatat untuk host ini");
+        else blHistorical.push("URLhaus: " + (j.url_count || (j.urls || []).length) + " URL malware pernah tercatat tetapi kini tidak aktif (offline)");
+      }
       else if (j && j.query_status === "no_results") blChecked.push("URLhaus");
       else blErrors.push("URLhaus");
     } catch { blErrors.push("URLhaus"); }
   } else urlhausNote = "URLhaus belum dikonfigurasi (kunci gratis abuse.ch).";
   if (blHits.length) findings.push(finding("blacklist", "Blacklist Malware & Phishing", "gagal", "tinggi", "Domain/IP terdaftar di daftar hitam: " + blHits.join("; ") + ".", "Situs bisa diblokir browser/antivirus dan email ditolak; reputasi domain rusak.", "Periksa dan bersihkan penyebabnya (situs diretas/spam), lalu minta penghapusan (delisting) ke pengelola daftar hitam.", "Terdaftar: " + blHits.join("\n") + "\nDiperiksa: " + blChecked.join(", "), { title: "Malware & Phishing Blacklists", detail: "The domain/IP is listed: " + blHits.join("; ") + ".", impact: "The site may be blocked by browsers/antivirus and mail rejected; domain reputation is damaged.", fix: "Find and clean the cause (hacked site/spam), then request delisting from the blacklist operator.", evidence: "Listed: " + blHits.join("\n") + "\nChecked: " + blChecked.join(", ") }));
+  else if (blHistorical.length) findings.push(finding("blacklist", "Blacklist Malware & Phishing", "peringatan", "rendah", "Tidak ada daftar hitam aktif, tetapi ada catatan lama: " + blHistorical.join("; ") + ".", "Catatan lama bisa memengaruhi reputasi domain di sebagian layanan, walau URL-nya sudah tidak aktif.", "Pastikan tidak ada URL malware tersisa di host ini; bila catatan itu keliru (mis. domain contoh/placeholder), abaikan dengan bukti ini.", "Diperiksa: " + blChecked.join(", ") + "\nCatatan lama: " + blHistorical.join("\n"), { title: "Malware & Phishing Blacklists", detail: "No active blacklist listing, but there is a historical record: " + blHistorical.join("; ") + ".", impact: "Historical records can affect domain reputation with some services even though the URLs are no longer active.", fix: "Make sure no malware URLs remain on this host; if the record is mistaken (e.g. a placeholder domain), disregard it with this evidence.", evidence: "Checked: " + blChecked.join(", ") + "\nHistorical: " + blHistorical.join("\n") }));
   else if (blChecked.length) findings.push(finding("blacklist", "Blacklist Malware & Phishing", "lolos", "-", "Tidak terdaftar di daftar hitam yang diperiksa (" + blChecked.join(", ") + ").", "", "", "Diperiksa: " + blChecked.join(", ") + (blErrors.length ? "\nTidak terverifikasi: " + blErrors.join(", ") : "") + (urlhausNote ? "\n" + urlhausNote : ""), { title: "Malware & Phishing Blacklists", detail: "Not listed on the blacklists checked (" + blChecked.join(", ") + ").", evidence: "Checked: " + blChecked.join(", ") + (blErrors.length ? "\nUnverified: " + blErrors.join(", ") : "") + (urlhausNote ? "\nURLhaus not configured (free abuse.ch key)." : "") }));
   else findings.push(finding("blacklist", "Blacklist Malware & Phishing", "info", "-", "Daftar hitam tidak dapat diverifikasi saat ini.", "", "", "Gagal memeriksa: " + blErrors.join(", "), { title: "Malware & Phishing Blacklists", detail: "Blacklists could not be verified right now.", evidence: "Failed checks: " + blErrors.join(", ") }));
   if (cancelled()) return;
