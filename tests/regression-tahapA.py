@@ -1,0 +1,71 @@
+import json, urllib.request, urllib.error, time, re
+import os
+B=os.environ.get("SIAP_TEST_BASE","http://127.0.0.1:3321")
+def req(m,p,body=None,tok=None,hdr=None,raw=None):
+    h={"Content-Type":"application/json"}
+    if tok: h["Authorization"]="Bearer "+tok
+    if hdr: h.update(hdr)
+    data=raw if raw is not None else (json.dumps(body).encode() if body is not None else None)
+    r=urllib.request.Request(B+p,method=m,data=data,headers=h)
+    try:
+        with urllib.request.urlopen(r,timeout=30) as x: return x.status, dict(x.headers), x.read().decode()
+    except urllib.error.HTTPError as e: return e.code, dict(e.headers), e.read().decode()
+    except Exception as e: return 0, {}, str(e)
+ok=0; fail=0
+def ck(name,cond,extra=""):
+    global ok,fail
+    print(("LULUS " if cond else "GAGAL ")+name+(" "+extra if extra else ""))
+    ok+= 1 if cond else 0; fail+= 0 if cond else 1
+# daftar pengguna uji
+st,_,t=req("POST","/api/auth/register",{"name":"Uji A","email":"ujia@test.id","password":"KataSandiKuat123!"})
+d=json.loads(t); tokA=d.get("token"); ck("daftar A",st==201,str(st))
+# verifikasi via db
+db=json.load(open(os.environ.get("SIAP_TEST_DB","/tmp/auditA/data/db.json")))
+# token verifikasi tidak tersimpan mentah; pakai jalur: set emailVerified langsung utk uji (mekanik token sudah terbukti audit fungsi)
+for u in db["users"]:
+    if u["email"]=="ujia@test.id": u["emailVerified"]=True
+json.dump(db,open(os.environ.get("SIAP_TEST_DB","/tmp/auditA/data/db.json"),"w"))
+# 1) hapus akun tanpa kata sandi -> 401; kata sandi salah -> 401
+st,_,t=req("POST","/api/auth/delete-account",{},tokA); ck("hapus akun tanpa sandi ditolak",st==401,str(st))
+st,_,t=req("POST","/api/auth/delete-account",{"password":"salah"},tokA); ck("hapus akun sandi salah ditolak",st==401,str(st))
+st,_,t=req("GET","/api/auth/me",tok=tokA); ck("akun A masih hidup",st==200)
+# 2) nama >100 ditolak
+st,_,t=req("POST","/api/auth/register",{"name":"x"*101,"email":"ujib@test.id","password":"KataSandiKuat123!"})
+ck("nama 101 karakter ditolak",st==400,str(st))
+st,_,t=req("POST","/api/auth/profile",{"name":"y"*101},tokA); ck("profil nama 101 ditolak",st==400,str(st))
+# 3) body >64KB -> 413
+st,_,t=req("POST","/api/auth/login",raw=b'{"email":"a@b.id","password":"'+b"x"*70000+b'"}')
+ck("body besar -> 413",st==413,str(st))
+# 4) DELETE tidak ada -> 404
+st,_,t=req("DELETE","/api/scans/tidakada123",tok=tokA); ck("hapus pindai tak ada -> 404",st==404,str(st))
+st,_,t=req("DELETE","/api/schedules/tidakada123",tok=tokA); ck("hapus jadwal tak ada -> 404",st==404,str(st))
+# 5) jadwal: buat lalu ubah frekuensi
+st,_,t=req("POST","/api/schedules",{"target":"example.com","freq":"mingguan"},tokA)
+sch=json.loads(t).get("schedule",{}); sid=sch.get("id"); ck("jadwal dibuat",st==201 and sid,str(st))
+st,_,t=req("POST","/api/schedules/"+sid,{"freq":"harian","target":"example.org"},tokA)
+d=json.loads(t); ck("jadwal diubah freq+target",st==200 and d.get("schedule",{}).get("freq")=="harian" and "example.org" in str(d.get("schedule",{}).get("target")),str(st))
+# 6) API v1: header rate-limit + konkurensi
+st,_,t=req("POST","/api/auth/apikey",{},tokA); key=json.loads(t).get("apiKey") or json.loads(t).get("key")
+ck("api key dibuat",bool(key),str(st))
+st,h,t=req("POST","/api/v1/scan",{"url":"example.com"},hdr={"X-API-Key":key or ""})
+ck("v1 scan 200 + header RL",st==200 and h.get("X-RateLimit-Limit")=="60",str(st)+" "+str(h.get("X-RateLimit-Remaining")))
+# 7) kuota anon tidak terpakai oleh validasi gagal: 6x target invalid lalu target valid masih diterima (lokal tanpa turnstile)
+for i in range(6):
+    req("POST","/api/scan/anon/start",{"url":"http://127.0.0.1/","authorized":True})
+st,_,t=req("POST","/api/scan/anon/start",{"url":"example.com","authorized":True})
+ck("kuota anon utuh sesudah validasi gagal",st==202,str(st))
+# 8) lockout rotasi XFF: 5 gagal XFF 7.7.7.7 lalu sandi benar XFF 7.7.7.8 (entri terakhir) -> tetap terkunci? kunci email|ip: ip berubah -> lolos kunci IP, tapi kunci email global butuh 10. Uji: 10 gagal berganti XFF -> sandi benar ditolak 429
+for i in range(10):
+    req("POST","/api/auth/login",{"email":"ujia@test.id","password":"salah"},hdr={"X-Forwarded-For":f"9.9.9.{i}"})
+st,_,t=req("POST","/api/auth/login",{"email":"ujia@test.id","password":"KataSandiKuat123!"},hdr={"X-Forwarded-For":"9.9.9.99"})
+ck("lockout email global anti-rotasi IP",st==429,str(st))
+# 9) timing: user tak ada vs ada (kasar)
+import statistics
+def tm(email):
+    ts=[]
+    for _ in range(3):
+        t0=time.time(); req("POST","/api/auth/login",{"email":email,"password":"salah"},hdr={"X-Forwarded-For":"8.8.8.8"}); ts.append(time.time()-t0)
+    return statistics.median(ts)
+ta=tm("tidakada@test.id"); tb=tm("ujia@test.id")
+ck("timing login setara (dummy scrypt)",ta>0.02 and abs(ta-tb)<0.25,f"{ta:.3f} vs {tb:.3f}")
+print(f"\nTOTAL: {ok} lulus, {fail} gagal")
