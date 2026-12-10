@@ -14,7 +14,7 @@ const crypto = require("crypto");
 const { URL } = require("url");
 
 const PORT = process.env.PORT || 3000;
-const APP_VERSION = "1.11.1";
+const APP_VERSION = "1.12.0";
 const APP_URL = process.env.APP_URL || ("http://localhost:" + PORT);
 const PUBLIC_DIR = path.join(__dirname, "public");
 const DATA_DIR = process.env.DATA_DIR || __dirname;
@@ -208,7 +208,7 @@ setInterval(backupDb, 24*3600*1000); setTimeout(backupDb, 5000);
 
 function isOwner(u){ const oe=(process.env.OWNER_EMAIL||"").toLowerCase(); return oe ? u.email===oe : (db.users[0] && db.users[0].id===u.id); }
 function planOf(u) { return isOwner(u) ? "pro" : u.plan; }
-function publicUser(u) { return { id: u.id, name: u.name, email: u.email, plan: planOf(u), createdAt: u.createdAt, twofa: !!u.twofaSecret, lang: u.lang||"id", hasApiKey: !!u.apiKeyHash, isOwner: isOwner(u), emailVerified: u.emailVerified !== false }; }
+function publicUser(u) { return { id: u.id, name: u.name, email: u.email, plan: planOf(u), createdAt: u.createdAt, twofa: !!u.twofaSecret, lang: u.lang||"id", hasApiKey: !!u.apiKeyHash, isOwner: isOwner(u), emailVerified: u.emailVerified !== false, webhookUrl: u.webhookUrl || "" }; }
 function logError(pathname, message){ try{ db.errors.unshift({ id: uid(), at: nowIso(), path: pathname||"", message: String(message||"").slice(0,300) }); db.errors=db.errors.slice(0,100); saveDb(); }catch{} }
 function notify(userId, title, body, titleEn, bodyEn){
   db.notifications.unshift({ id: uid(), userId, title, body, titleEn: titleEn || "", bodyEn: bodyEn || "", at: nowIso(), read: false });
@@ -410,7 +410,7 @@ function certInfo(hostname) {
     })();
   });
 }
-const OWASP = { https: "A02:2021 — Cryptographic Failures", redirect: "A02:2021 — Cryptographic Failures", tls: "A02:2021 — Cryptographic Failures", tlsold: "A02:2021 — Cryptographic Failures", tlscipher: "A02:2021 — Cryptographic Failures", hsts: "A05:2021 — Security Misconfiguration", csp: "A03:2021 — Injection", clickjacking: "A05:2021 — Security Misconfiguration", xcto: "A05:2021 — Security Misconfiguration", referrer: "A05:2021 — Security Misconfiguration", permissions: "A05:2021 — Security Misconfiguration", techleak: "A05:2021 — Security Misconfiguration", cookie: "A07:2021 — Identification and Authentication Failures", securitytxt: "A05:2021 — Security Misconfiguration", exposed: "A01:2021 — Broken Access Control", dirlist: "A05:2021 — Security Misconfiguration", subdomains: "A05:2021 — Security Misconfiguration", cms: "A06:2021 — Vulnerable and Outdated Components", emailauth: "A05:2021 — Security Misconfiguration", mixed: "A02:2021 — Cryptographic Failures", cors: "A05:2021 — Security Misconfiguration", methods: "A05:2021 — Security Misconfiguration", openredirect: "A01:2021 — Broken Access Control", cspquality: "A03:2021 — Injection", cookiesamesite: "A07:2021 — Identification and Authentication Failures", sri: "A08:2021 — Software and Data Integrity Failures", noopener: "A05:2021 — Security Misconfiguration", loginform: "A02:2021 — Cryptographic Failures", isolation: "A05:2021 — Security Misconfiguration", dnssec: "A05:2021 — Security Misconfiguration", takeover: "A05:2021 — Security Misconfiguration", robots: "A05:2021 — Security Misconfiguration", errorleak: "A05:2021 — Security Misconfiguration", adminpanel: "A01:2021 — Broken Access Control", certkey: "A02:2021 — Cryptographic Failures", tlsexpiring: "A02:2021 — Cryptographic Failures" };
+const OWASP = { https: "A02:2021 — Cryptographic Failures", redirect: "A02:2021 — Cryptographic Failures", tls: "A02:2021 — Cryptographic Failures", tlsold: "A02:2021 — Cryptographic Failures", tlscipher: "A02:2021 — Cryptographic Failures", hsts: "A05:2021 — Security Misconfiguration", csp: "A03:2021 — Injection", clickjacking: "A05:2021 — Security Misconfiguration", xcto: "A05:2021 — Security Misconfiguration", referrer: "A05:2021 — Security Misconfiguration", permissions: "A05:2021 — Security Misconfiguration", techleak: "A05:2021 — Security Misconfiguration", cookie: "A07:2021 — Identification and Authentication Failures", securitytxt: "A05:2021 — Security Misconfiguration", exposed: "A01:2021 — Broken Access Control", dirlist: "A05:2021 — Security Misconfiguration", subdomains: "A05:2021 — Security Misconfiguration", cms: "A06:2021 — Vulnerable and Outdated Components", emailauth: "A05:2021 — Security Misconfiguration", mixed: "A02:2021 — Cryptographic Failures", cors: "A05:2021 — Security Misconfiguration", methods: "A05:2021 — Security Misconfiguration", openredirect: "A01:2021 — Broken Access Control", cspquality: "A03:2021 — Injection", cookiesamesite: "A07:2021 — Identification and Authentication Failures", sri: "A08:2021 — Software and Data Integrity Failures", noopener: "A05:2021 — Security Misconfiguration", loginform: "A02:2021 — Cryptographic Failures", isolation: "A05:2021 — Security Misconfiguration", dnssec: "A05:2021 — Security Misconfiguration", takeover: "A05:2021 — Security Misconfiguration", robots: "A05:2021 — Security Misconfiguration", errorleak: "A05:2021 — Security Misconfiguration", adminpanel: "A01:2021 — Broken Access Control", certkey: "A02:2021 — Cryptographic Failures", tlsexpiring: "A02:2021 — Cryptographic Failures", dkim: "A05:2021 — Security Misconfiguration", mtasts: "A02:2021 — Cryptographic Failures", tlsrpt: "A05:2021 — Security Misconfiguration", jslib: "A06:2021 — Vulnerable and Outdated Components", blacklist: "A05:2021 — Security Misconfiguration" };
 const finding = (id, title, status, severity, detail, impact, fix, evidence, en) => ({ id, title, status, severity, detail, impact, fix, evidence: evidence || "", owasp: OWASP[id] || "", titleEn: (en && en.title) || "", detailEn: (en && en.detail) || "", impactEn: (en && en.impact) || "", fixEn: (en && en.fix) || "", evidenceEn: (en && en.evidence) || "" });
 
 function tlsProbe(hostname, version) {
@@ -476,8 +476,38 @@ setInterval(() => {
   db.sessions = db.sessions.filter((x) => new Date(x.expiresAt) > new Date());
   db.resets = db.resets.filter((x) => !x.used && new Date(x.expiresAt) > new Date());
   db.verifies = db.verifies.filter((x) => !x.used && new Date(x.expiresAt) > new Date());
+  db.scans = db.scans.filter((x) => x.userId || (Date.now() - new Date(x.scannedAt).getTime()) < 30 * 86400e3);
   saveDb();
 }, 3600e3);
+function pubId() { const chars = "abcdefghjkmnpqrstuvwxyz23456789"; let out = ""; const buf = crypto.randomBytes(14); for (let i = 0; i < 14; i++) out += chars[buf[i] % chars.length]; return out; }
+async function dohA(name) {
+  try {
+    const r = await requestRaw("https://dns.google/resolve?name=" + encodeURIComponent(name) + "&type=A", { timeout: 6000 });
+    if (!r.error && r.body) {
+      const j = JSON.parse(r.body);
+      return (j.Answer || []).filter((a) => a.type === 1).map((a) => a.data);
+    }
+  } catch {}
+  try { return await dns.resolve4(name); }
+  catch (e) { if (e && (e.code === "ENOTFOUND" || e.code === "ENODATA")) return []; return null; }
+}
+async function sendWebhook(user, payload) {
+  if (!user || !user.webhookUrl) return false;
+  try {
+    const g = await guardUrl(user.webhookUrl);
+    if (g.error) return false;
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 6000);
+    const res = await fetch(user.webhookUrl, { method: "POST", headers: { "Content-Type": "application/json", "User-Agent": "SIAP-Aman-Webhook/1.0" }, body: JSON.stringify(payload), signal: ctrl.signal, redirect: "manual" });
+    clearTimeout(t);
+    return res.status >= 200 && res.status < 300;
+  } catch { return false; }
+}
+function badgeSvg(score, grade) {
+  const colors = { A: "#0d7a34", B: "#2e9e4f", C: "#b4780a", D: "#d35400", E: "#b3261e" };
+  const c = colors[grade] || "#666";
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="190" height="28" role="img" aria-label="SIAP Aman: ${score}/100 (${grade})"><rect width="190" height="28" rx="6" fill="#1c221f"/><rect x="118" width="72" height="28" rx="6" fill="${c}"/><rect x="118" width="10" height="28" fill="${c}"/><text x="10" y="19" font-family="Verdana,sans-serif" font-size="12" fill="#f0f5f2">SIAP Aman</text><text x="128" y="19" font-family="Verdana,sans-serif" font-size="12" font-weight="bold" fill="#ffffff">${score} · ${grade}</text></svg>`;
+}
 async function runScan(job) {
   const setStep = (i, label) => { job.stepIndex = i; job.stepLabel = label; job.percent = Math.round((i / job.steps.length) * 100); };
   let urlStr = String(job.target || "").trim();
@@ -693,7 +723,56 @@ async function runScan(job) {
   if (cancelled()) return;
   // SPF & DMARC
   let subs = [];
-  if (!timeLeft()) { skipInfo("emailauth", "Perlindungan Email (SPF/DMARC)", "Pemeriksaan berhenti sebelum bagian ini karena batas waktu."); skipInfo("subdomains", "Subdomain (Certificate Transparency)", "Pemeriksaan berhenti sebelum bagian ini karena batas waktu."); skipInfo("dnssec", "DNSSEC & CAA", "Pemeriksaan berhenti sebelum bagian ini karena batas waktu."); skipInfo("takeover", "Subdomain Takeover", "Pemeriksaan berhenti sebelum bagian ini karena batas waktu."); } else {
+  // --- Pustaka JavaScript usang & rentan ---
+  if (timeLeft()) {
+    const pageHtml = httpsRes.body || "";
+    const scriptSrcs = [...pageHtml.matchAll(/<script[^>]+src\s*=\s*["']([^"']+)["']/gi)].map((m) => m[1]).slice(0, 12);
+    const detected = [];
+    const verCmp = (a, b) => { const pa = a.split(".").map(Number), pb = b.split(".").map(Number); for (let i = 0; i < 3; i++) { if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) - (pb[i] || 0); } return 0; };
+    const LIBS = [
+      { name: "jQuery", re: /jquery[-.\/](\d+\.\d+\.\d+)/i, banner: /jQuery JavaScript Library v(\d+\.\d+\.\d+)/, vulns: [{ below: "3.5.0", cve: "CVE-2020-11022/11023 (XSS)" }, { below: "3.4.0", cve: "CVE-2019-11358 (prototype pollution)" }] },
+      { name: "Bootstrap", re: /bootstrap[-.\/](\d+\.\d+\.\d+)/i, banner: /Bootstrap v(\d+\.\d+\.\d+)/, vulns: [{ below: "4.3.1", cve: "CVE-2019-8331 (XSS)" }, { below: "3.4.1", cve: "CVE-2019-8331/8355 (XSS)" }] },
+      { name: "AngularJS", re: /angular(?:\.min)?[-.\/](1\.\d+\.\d+)/i, banner: /AngularJS v(1\.\d+\.\d+)/, vulns: [{ below: "1.8.3", cve: "XSS (beberapa CVE 2022)" }], eol: "AngularJS berhenti didukung sejak 2022 (EOL)" },
+      { name: "Lodash", re: /lodash[-.\/](\d+\.\d+\.\d+)/i, banner: /lodash <(\d+\.\d+\.\d+)>/i, vulns: [{ below: "4.17.21", cve: "CVE-2021-23337 (command injection)" }] },
+      { name: "Moment.js", re: /moment[-.\/](\d+\.\d+\.\d+)/i, banner: /version\s*[:=]\s*"(\d+\.\d+\.\d+)"/, vulns: [{ below: "2.29.4", cve: "CVE-2022-24785 (path traversal)" }] },
+      { name: "Handlebars", re: /handlebars[-.\/](\d+\.\d+\.\d+)/i, banner: /Handlebars\.VERSION\s*=\s*"(\d+\.\d+\.\d+)"/, vulns: [{ below: "4.7.7", cve: "CVE-2021-23369 (RCE)" }] },
+      { name: "Underscore", re: /underscore[-.\/](\d+\.\d+\.\d+)/i, banner: /Underscore\.js (\d+\.\d+\.\d+)/, vulns: [{ below: "1.13.0", cve: "CVE-2021-23358 (command injection)" }] },
+      { name: "Vue", re: /vue[-.\/](2\.\d+\.\d+)/i, banner: /Vue\.js v(2\.\d+\.\d+)/, vulns: [], eol: "Vue 2 berhenti didukung sejak akhir 2023 (EOL)" }
+    ];
+    const seenLib = new Set();
+    const scanText = (text, srcLabel) => {
+      for (const lib of LIBS) {
+        if (seenLib.has(lib.name)) continue;
+        const m = lib.re.exec(text) || (lib.banner && lib.banner.exec(text));
+        if (m) { seenLib.add(lib.name); detected.push({ name: lib.name, version: m[1], src: srcLabel, lib }); }
+      }
+    };
+    for (const src of scriptSrcs) scanText(src, src);
+    let fetched = 0;
+    for (const src of scriptSrcs) {
+      if (fetched >= 5 || !timeLeft()) break;
+      try {
+        const abs = new URL(src, "https://" + host + "/").toString();
+        if (!LIBS.some((l) => !seenLib.has(l.name))) break;
+        const r = await requestRaw(abs, { timeout: budgetTimeout(6000) });
+        fetched++;
+        if (r.body) scanText(r.body.slice(0, 40000), src);
+      } catch {}
+    }
+    const vulnHits = [], eolHits = [];
+    for (const d of detected) {
+      const hit = (d.lib.vulns || []).filter((v) => verCmp(d.version, v.below) < 0);
+      if (hit.length) vulnHits.push(d.name + " " + d.version + " — " + hit.map((h) => h.cve).join(", "));
+      else if (d.lib.eol) eolHits.push(d.name + " " + d.version + " — " + d.lib.eol);
+    }
+    const libList = detected.map((d) => d.name + " " + d.version).join(", ");
+    if (vulnHits.length) findings.push(finding("jslib", "Pustaka JavaScript Rentan", "gagal", "sedang", "Pustaka usang dengan celah publik terdeteksi: " + vulnHits.join("; ") + ".", "Celah pustaka bisa dipakai penyerang untuk XSS dan serangan lain terhadap pengunjung.", "Perbarui pustaka ke versi terbaru yang didukung, lalu uji ulang halaman.", "Pustaka terdeteksi: " + libList + "\nRentan: " + vulnHits.join("\n"), { title: "Vulnerable JavaScript Libraries", detail: "Outdated libraries with public flaws detected: " + vulnHits.join("; ") + ".", impact: "Library flaws can be used for XSS and other attacks against visitors.", fix: "Update the libraries to the latest supported versions, then re-test the pages.", evidence: "Detected libraries: " + libList + "\nVulnerable: " + vulnHits.join("\n") }));
+    else if (eolHits.length) findings.push(finding("jslib", "Pustaka JavaScript Usang", "peringatan", "rendah", "Pustaka tidak lagi didukung terdeteksi: " + eolHits.join("; ") + ".", "Pustaka EOL tidak menerima perbaikan keamanan lagi; celah baru tidak akan ditambal.", "Rencanakan migrasi ke versi/pustaka yang masih didukung.", "Pustaka terdeteksi: " + libList, { title: "Outdated JavaScript Libraries", detail: "End-of-life libraries detected: " + eolHits.join("; ") + ".", impact: "EOL libraries no longer receive security fixes; new flaws will not be patched.", fix: "Plan a migration to a supported version or library.", evidence: "Detected libraries: " + libList }));
+    else if (detected.length) findings.push(finding("jslib", "Pustaka JavaScript", "lolos", "-", "Pustaka terdeteksi (" + libList + ") tidak termasuk versi rentan yang diketahui.", "", "", "Pustaka terdeteksi: " + libList, { title: "JavaScript Libraries", detail: "Detected libraries (" + libList + ") are not known-vulnerable versions.", evidence: "Detected libraries: " + libList }));
+    else findings.push(finding("jslib", "Pustaka JavaScript", "info", "-", "Tidak ada pustaka JavaScript yang dikenali pada halaman utama.", "", "", "Skrip diperiksa: " + scriptSrcs.length, { title: "JavaScript Libraries", detail: "No recognized JavaScript libraries on the homepage.", evidence: "Scripts checked: " + scriptSrcs.length }));
+  } else skipInfo("jslib", "Pustaka JavaScript", "JavaScript Libraries");
+
+  if (!timeLeft()) { skipInfo("emailauth", "Perlindungan Email (SPF/DMARC)", "Pemeriksaan berhenti sebelum bagian ini karena batas waktu."); skipInfo("subdomains", "Subdomain (Certificate Transparency)", "Pemeriksaan berhenti sebelum bagian ini karena batas waktu."); skipInfo("dnssec", "DNSSEC & CAA", "Pemeriksaan berhenti sebelum bagian ini karena batas waktu."); skipInfo("takeover", "Subdomain Takeover", "Pemeriksaan berhenti sebelum bagian ini karena batas waktu."); skipInfo("dkim", "DKIM", "DKIM"); skipInfo("mtasts", "MTA-STS", "MTA-STS"); skipInfo("tlsrpt", "TLS-RPT", "TLS-RPT"); skipInfo("blacklist", "Blacklist Malware & Phishing", "Malware & Phishing Blacklists"); } else {
   const TWO_LABEL_SUFFIXES = ["co.id", "or.id", "ac.id", "sch.id", "go.id", "web.id", "my.id", "biz.id", "desa.id", "ponpes.id", "mil.id", "net.id", "co.uk", "org.uk", "ac.uk", "gov.uk", "com.au", "net.au", "org.au", "co.jp", "com.br", "com.cn", "com.tw", "com.hk", "co.in", "com.sg", "com.my", "co.kr", "com.mx", "com.ar", "com.co", "com.pe", "com.ve", "com.ec", "com.py", "com.uy", "com.do", "com.gt", "com.pa", "com.cu", "com.jm", "com.tt", "com.bs", "com.bz", "co.nz", "com.ph", "com.vn", "com.th", "co.th", "com.tr", "com.pl", "com.ru", "com.ua", "com.eg", "com.ng", "com.pk", "com.bd", "com.np", "com.lk", "com.kh", "com.mm", "co.za", "com.sa", "com.ae", "com.qa", "com.kw", "co.il", "com.es", "com.pt", "com.gr", "com.ro", "com.hu", "com.cz", "com.sk", "com.hr", "com.rs", "com.bg"];
   const SHARED_SUFFIXES = ["eu.org", "github.io", "gitlab.io", "netlify.app", "vercel.app", "herokuapp.com", "blogspot.com", "wordpress.com", "appspot.com", "firebaseapp.com", "web.app", "pages.dev", "workers.dev", "onrender.com", "cloady.io", "railway.app", "fly.dev", "surge.sh", "bitbucket.io", "ghost.io", "readthedocs.io", "azurewebsites.net", "s3.amazonaws.com", "shopify.com", "pantheonsite.io"];
   const registrableDomain = (h) => {
@@ -717,6 +796,73 @@ async function runScan(job) {
   else if (/^none$/i.test(dmarcPolicy)) findings.push(finding("emailauth", "Perlindungan Email (SPF/DMARC)", "peringatan", "rendah", "DMARC terpasang tetapi kebijakannya p=none (hanya memantau, tidak menolak).", "Email palsu tetap diterima; DMARC belum melindungi.", "Naikkan kebijakan DMARC ke p=quarantine lalu p=reject.", evMail, { title: "Email Protection (SPF/DMARC)", detail: "DMARC is published but its policy is p=none (monitoring only, not rejecting).", impact: "Fake email is still accepted; DMARC is not protecting yet.", fix: "Raise the DMARC policy to p=quarantine, then p=reject.", evidence: evMailEn }));
   else if (spfAll === "~" || spfAll === "?") findings.push(finding("emailauth", "Perlindungan Email (SPF/DMARC)", "peringatan", "rendah", "SPF berakhir " + spfAll + "all (longgar) meski DMARC p=" + dmarcPolicy + " terpasang.", "Sebagian email palsu masih bisa lolos penilaian SPF.", "Ketatkan akhir SPF menjadi -all.", evMail, { title: "Email Protection (SPF/DMARC)", detail: "SPF ends with " + spfAll + "all (soft) although DMARC p=" + dmarcPolicy + " is published.", impact: "Some fake email can still pass SPF evaluation.", fix: "Tighten SPF to end with -all.", evidence: evMailEn }));
   else findings.push(finding("emailauth", "Perlindungan Email (SPF/DMARC)", "lolos", "-", "SPF dan DMARC terpasang (kebijakan p=" + dmarcPolicy + ").", "", "", evMail, { title: "Email Protection (SPF/DMARC)", detail: "SPF and DMARC are published (policy p=" + dmarcPolicy + ").", evidence: evMailEn }));
+
+  // --- DKIM, MTA-STS, TLS-RPT, blacklist ---
+  let mxList = [];
+  try { mxList = await dns.resolveMx(rootDomain); } catch {}
+  const hasMx = mxList.length > 0;
+  const dkimSelectors = ["default", "google", "selector1", "selector2", "mail", "dkim", "k1", "s1", "s2", "mandrill", "sendgrid", "zoho", "protonmail", "mx", "smtp", "key1"];
+  let dkimFound = null, dkimRevoked = null;
+  for (const sel of dkimSelectors) {
+    if (!timeLeft()) break;
+    const recs = await txtRecords(sel + "._domainkey." + rootDomain);
+    const rec = recs.find((x) => /v=DKIM1/i.test(x) || /(?:^|;)\s*p=/.test(x));
+    if (rec) {
+      const pval = ((/(?:^|;)\s*p=([A-Za-z0-9+/=\s]*)/.exec(rec) || [])[1] || "").replace(/\s/g, "");
+      if (pval) { dkimFound = { sel, bits: Math.round(pval.length * 6 / 8 * 8 / 256) * 256 || null, rec: rec.slice(0, 120) }; break; }
+      dkimRevoked = sel;
+    }
+  }
+  if (dkimFound) findings.push(finding("dkim", "DKIM (Tanda Tangan Email)", "lolos", "-", "Kunci DKIM terdeteksi pada selector \"" + dkimFound.sel + "\".", "", "", "Selector: " + dkimFound.sel + "._domainkey." + rootDomain + "\n" + dkimFound.rec + "…", { title: "DKIM (Email Signing)", detail: "A DKIM key was found at selector \"" + dkimFound.sel + "\".", evidence: "Selector: " + dkimFound.sel + "._domainkey." + rootDomain + "\n" + dkimFound.rec + "…" }));
+  else if (dkimRevoked) findings.push(finding("dkim", "DKIM (Tanda Tangan Email)", "peringatan", "sedang", "Selector DKIM \"" + dkimRevoked + "\" ada tetapi kuncinya kosong/dicabut (p=).", "Email domainmu tidak tertandatangani; lebih mudah dipalsukan.", "Terbitkan kunci DKIM aktif dari penyedia emailmu dan pastikan selector yang dipakai pengirim cocok.", "Selector dicabut: " + dkimRevoked + "._domainkey." + rootDomain, { title: "DKIM (Email Signing)", detail: "DKIM selector \"" + dkimRevoked + "\" exists but its key is empty/revoked (p=).", impact: "Your domain's email is unsigned and easier to forge.", fix: "Publish an active DKIM key from your email provider and make sure the sending selector matches.", evidence: "Revoked selector: " + dkimRevoked + "._domainkey." + rootDomain }));
+  else if (hasMx) findings.push(finding("dkim", "DKIM (Tanda Tangan Email)", "peringatan", "rendah", "Tidak ada kunci DKIM pada selector umum yang diperiksa (" + dkimSelectors.slice(0, 6).join(", ") + ", dll.).", "Tanpa DKIM, email domainmu lebih mudah dipalsukan dan lebih sering masuk spam.", "Aktifkan DKIM di penyedia emailmu; selector khusus di luar daftar umum mungkin tidak terdeteksi di sini.", "MX: " + mxList.map((m) => m.exchange).join(", ") + "\nSelector diperiksa: " + dkimSelectors.join(", "), { title: "DKIM (Email Signing)", detail: "No DKIM key found at the common selectors checked (" + dkimSelectors.slice(0, 6).join(", ") + ", etc.).", impact: "Without DKIM, your domain's email is easier to forge and more likely to land in spam.", fix: "Enable DKIM at your email provider; custom selectors outside the common list may not be detected here.", evidence: "MX: " + mxList.map((m) => m.exchange).join(", ") + "\nSelectors checked: " + dkimSelectors.join(", ") }));
+  else findings.push(finding("dkim", "DKIM (Tanda Tangan Email)", "info", "-", "Domain tidak punya server email (MX), DKIM tidak relevan.", "", "", "MX tidak ditemukan untuk " + rootDomain, { title: "DKIM (Email Signing)", detail: "The domain has no mail server (MX); DKIM is not relevant.", evidence: "No MX found for " + rootDomain }));
+
+  const mtastsRecs = await txtRecords("_mta-sts." + rootDomain);
+  const mtastsTxt = mtastsRecs.find((x) => /v=STSv1/i.test(x)) || "";
+  let mtastsMode = "";
+  if (mtastsTxt && timeLeft()) {
+    const pol = await requestRaw("https://mta-sts." + rootDomain + "/.well-known/mta-sts.txt", { timeout: budgetTimeout(6000) });
+    if (pol.body) mtastsMode = ((/^mode:\s*(\w+)/im.exec(pol.body) || [])[1] || "").toLowerCase();
+  }
+  if (mtastsTxt && mtastsMode === "enforce") findings.push(finding("mtasts", "MTA-STS (Enkripsi Email Paksa)", "lolos", "-", "MTA-STS aktif dengan mode enforce.", "", "", "TXT: " + mtastsTxt + "\nmode: enforce", { title: "MTA-STS (Forced Email Encryption)", detail: "MTA-STS is active in enforce mode.", evidence: "TXT: " + mtastsTxt + "\nmode: enforce" }));
+  else if (mtastsTxt) findings.push(finding("mtasts", "MTA-STS (Enkripsi Email Paksa)", "peringatan", "rendah", "Catatan MTA-STS ada tetapi mode kebijakan \"" + (mtastsMode || "tidak terbaca") + "\" (belum enforce).", "Pengiriman email ke domainmu belum dipaksa terenkripsi; bisa diturunkan ke teks biasa.", "Pasang berkas kebijakan di mta-sts." + rootDomain + "/.well-known/mta-sts.txt dengan mode: enforce.", "TXT: " + mtastsTxt + "\nmode: " + (mtastsMode || "(tidak terbaca)"), { title: "MTA-STS (Forced Email Encryption)", detail: "An MTA-STS record exists but the policy mode is \"" + (mtastsMode || "unreadable") + "\" (not enforce).", impact: "Mail delivery to your domain is not forced to be encrypted and can be downgraded to plaintext.", fix: "Publish the policy file at mta-sts." + rootDomain + "/.well-known/mta-sts.txt with mode: enforce.", evidence: "TXT: " + mtastsTxt + "\nmode: " + (mtastsMode || "(unreadable)") }));
+  else if (hasMx) findings.push(finding("mtasts", "MTA-STS (Enkripsi Email Paksa)", "peringatan", "rendah", "MTA-STS belum terpasang.", "Pengirim email bisa ditipu menurunkan enkripsi saat mengirim ke domainmu (downgrade attack).", "Pasang catatan TXT _mta-sts dan berkas kebijakan mode enforce.", "TXT _mta-sts." + rootDomain + " tidak ditemukan", { title: "MTA-STS (Forced Email Encryption)", detail: "MTA-STS is not published.", impact: "Senders can be tricked into downgrading encryption when delivering to your domain.", fix: "Publish the _mta-sts TXT record and an enforce-mode policy file.", evidence: "TXT _mta-sts." + rootDomain + " not found" }));
+  else findings.push(finding("mtasts", "MTA-STS (Enkripsi Email Paksa)", "info", "-", "Domain tidak punya server email (MX), MTA-STS tidak relevan.", "", "", "MX tidak ditemukan untuk " + rootDomain, { title: "MTA-STS (Forced Email Encryption)", detail: "The domain has no mail server (MX); MTA-STS is not relevant.", evidence: "No MX found for " + rootDomain }));
+
+  const tlsrptRecs = await txtRecords("_smtp._tls." + rootDomain);
+  const tlsrpt = tlsrptRecs.find((x) => /v=TLSRPTv1/i.test(x)) || "";
+  if (tlsrpt) findings.push(finding("tlsrpt", "TLS-RPT (Laporan Enkripsi Email)", "lolos", "-", "TLS-RPT terpasang; kegagalan enkripsi email akan dilaporkan ke alamatmu.", "", "", "TXT: " + tlsrpt, { title: "TLS-RPT (Email Encryption Reporting)", detail: "TLS-RPT is published; email encryption failures will be reported to you.", evidence: "TXT: " + tlsrpt }));
+  else if (hasMx) findings.push(finding("tlsrpt", "TLS-RPT (Laporan Enkripsi Email)", "peringatan", "rendah", "TLS-RPT belum terpasang.", "Kamu tidak akan tahu bila pengiriman email terenkripsi ke domainmu gagal.", "Tambahkan TXT _smtp._tls dengan v=TLSRPTv1; rua=mailto:alamatmu.", "TXT _smtp._tls." + rootDomain + " tidak ditemukan", { title: "TLS-RPT (Email Encryption Reporting)", detail: "TLS-RPT is not published.", impact: "You will not learn when encrypted mail delivery to your domain fails.", fix: "Add a _smtp._tls TXT record with v=TLSRPTv1; rua=mailto:your-address.", evidence: "TXT _smtp._tls." + rootDomain + " not found" }));
+  else findings.push(finding("tlsrpt", "TLS-RPT (Laporan Enkripsi Email)", "info", "-", "Domain tidak punya server email (MX), TLS-RPT tidak relevan.", "", "", "MX tidak ditemukan untuk " + rootDomain, { title: "TLS-RPT (Email Encryption Reporting)", detail: "The domain has no mail server (MX); TLS-RPT is not relevant.", evidence: "No MX found for " + rootDomain }));
+
+  // --- Blacklist ---
+  const blHits = [], blChecked = [], blErrors = [];
+  const dbl = await dohA(rootDomain + ".dbl.spamhaus.org");
+  if (dbl === null) blErrors.push("Spamhaus DBL"); else { blChecked.push("Spamhaus DBL"); if (dbl.some((a) => a.startsWith("127.0.1."))) blHits.push("Spamhaus DBL (" + dbl.join(", ") + ")"); }
+  const surbl = await dohA(rootDomain + ".multi.surbl.org");
+  if (surbl === null) blErrors.push("SURBL"); else { blChecked.push("SURBL"); if (surbl.some((a) => a.startsWith("127.0.0."))) blHits.push("SURBL (" + surbl.join(", ") + ")"); }
+  const resolvedHost = await resolvePublic(host);
+  if (resolvedHost && /^\d+\.\d+\.\d+\.\d+$/.test(resolvedHost.ip)) {
+    const rev = resolvedHost.ip.split(".").reverse().join(".");
+    const zen = await dohA(rev + ".zen.spamhaus.org");
+    if (zen === null) blErrors.push("Spamhaus ZEN"); else { blChecked.push("Spamhaus ZEN (IP)"); if (zen.some((a) => a.startsWith("127.0.0."))) blHits.push("Spamhaus ZEN IP " + resolvedHost.ip + " (" + zen.join(", ") + ")"); }
+  }
+  let urlhausNote = "";
+  if (process.env.URLHAUS_AUTH_KEY && timeLeft()) {
+    try {
+      const ctrl = new AbortController(); const tt = setTimeout(() => ctrl.abort(), 6000);
+      const res = await fetch("https://urlhaus-api.abuse.ch/v1/host/", { method: "POST", headers: { "Auth-Key": process.env.URLHAUS_AUTH_KEY, "Content-Type": "application/x-www-form-urlencoded" }, body: "host=" + encodeURIComponent(rootDomain), signal: ctrl.signal });
+      clearTimeout(tt);
+      const j = await res.json().catch(() => null);
+      if (j && j.query_status === "ok") { blChecked.push("URLhaus"); blHits.push("URLhaus: " + (j.url_count || "?") + " URL malware tercatat untuk host ini"); }
+      else if (j && j.query_status === "no_results") blChecked.push("URLhaus");
+      else blErrors.push("URLhaus");
+    } catch { blErrors.push("URLhaus"); }
+  } else urlhausNote = "URLhaus belum dikonfigurasi (kunci gratis abuse.ch).";
+  if (blHits.length) findings.push(finding("blacklist", "Blacklist Malware & Phishing", "gagal", "tinggi", "Domain/IP terdaftar di daftar hitam: " + blHits.join("; ") + ".", "Situs bisa diblokir browser/antivirus dan email ditolak; reputasi domain rusak.", "Periksa dan bersihkan penyebabnya (situs diretas/spam), lalu minta penghapusan (delisting) ke pengelola daftar hitam.", "Terdaftar: " + blHits.join("\n") + "\nDiperiksa: " + blChecked.join(", "), { title: "Malware & Phishing Blacklists", detail: "The domain/IP is listed: " + blHits.join("; ") + ".", impact: "The site may be blocked by browsers/antivirus and mail rejected; domain reputation is damaged.", fix: "Find and clean the cause (hacked site/spam), then request delisting from the blacklist operator.", evidence: "Listed: " + blHits.join("\n") + "\nChecked: " + blChecked.join(", ") }));
+  else if (blChecked.length) findings.push(finding("blacklist", "Blacklist Malware & Phishing", "lolos", "-", "Tidak terdaftar di daftar hitam yang diperiksa (" + blChecked.join(", ") + ").", "", "", "Diperiksa: " + blChecked.join(", ") + (blErrors.length ? "\nTidak terverifikasi: " + blErrors.join(", ") : "") + (urlhausNote ? "\n" + urlhausNote : ""), { title: "Malware & Phishing Blacklists", detail: "Not listed on the blacklists checked (" + blChecked.join(", ") + ").", evidence: "Checked: " + blChecked.join(", ") + (blErrors.length ? "\nUnverified: " + blErrors.join(", ") : "") + (urlhausNote ? "\nURLhaus not configured (free abuse.ch key)." : "") }));
+  else findings.push(finding("blacklist", "Blacklist Malware & Phishing", "info", "-", "Daftar hitam tidak dapat diverifikasi saat ini.", "", "", "Gagal memeriksa: " + blErrors.join(", "), { title: "Malware & Phishing Blacklists", detail: "Blacklists could not be verified right now.", evidence: "Failed checks: " + blErrors.join(", ") }));
   if (cancelled()) return;
   // Subdomain dari CT logs
   const ctR = await req2("https://api.certspotter.com/v1/issuances?domain=" + encodeURIComponent(rootDomain) + "&include_subdomains=true&expand=dns_names", { timeout: budgetTimeout(9000), bodyCap: 4194304 });
@@ -881,7 +1027,7 @@ async function runScan(job) {
   }
   score = Math.max(0, score);
   const grade = score >= 90 ? "A" : score >= 80 ? "B" : score >= 70 ? "C" : score >= 60 ? "D" : "E";
-  const prev = db.scans.find((x) => x.userId === job.userId && x.host === host);
+  const prev = job.userId ? db.scans.find((x) => x.userId === job.userId && x.host === host) : null;
   let changes = null;
   if (prev) {
     const badNow = new Set(findings.filter((f) => f.status === "gagal" || f.status === "peringatan").map((f) => f.id));
@@ -891,14 +1037,14 @@ async function runScan(job) {
     const severityChanges = [...badNow].filter((id) => badPrev.has(id) && sevOf(findings, id) !== sevOf(prev.findings, id)).map((id) => ({ ...titleOf(id), from: sevOf(prev.findings, id), to: sevOf(findings, id) }));
     changes = { scoreDelta: score - prev.score, prevScore: prev.score, newFindings: [...badNow].filter((id) => !badPrev.has(id)).map(titleOf), fixedFindings: [...badPrev].filter((id) => !badNow.has(id)).map(titleOf), severityChanges };
   }
-  const result = { id: uid(), userId: job.userId, target: displayTarget, host, scannedAt: nowIso(), score, grade, cert, tls: tlsDeep, findings, changes };
+  const result = { id: uid(), publicId: pubId(), isPublic: true, userId: job.userId, target: displayTarget, host, scannedAt: nowIso(), score, grade, cert, tls: tlsDeep, findings, changes };
   result.report = reportText(result);
   result.reportEn = reportTextEn(result);
   db.scans.unshift(result);
   let mineCount = 0;
   db.scans = db.scans.filter((x) => x.userId !== job.userId || ++mineCount <= 1000);
   saveDb();
-  job.status = "selesai"; job.percent = 100; job.resultId = result.id; job.finishedAt = Date.now();
+  job.status = "selesai"; job.percent = 100; job.resultId = result.id; job.resultPublicId = result.publicId; job.finishedAt = Date.now();
 }
 function reportTextEn(r) {
   const sevEn = { tinggi: "HIGH", sedang: "MEDIUM", rendah: "LOW" };
@@ -1353,6 +1499,70 @@ const server = http.createServer(async (req, res) => {
       runScan(job).then(() => { lastScanOkAt = nowIso(); }).catch((e) => { job.status = "gagal"; job.error = "Pemeriksaan gagal di tengah jalan. Coba lagi."; logError("/api/scan/start", e.message); });
       return sendJson(202, { jobId: job.id });
     }
+    if (u.pathname === "/api/scan/anon/start" && req.method === "POST") {
+      if (rateLimited("anon|" + clientIp(req), 5, 86400e3)) return sendJson(429, { error: "Batas pindai gratis tanpa akun hari ini tercapai (5x). Daftar gratis untuk melanjutkan.", code: "scan.anonRate" });
+      const { url, authorized } = await readBody();
+      if (!authorized) return sendJson(400, { error: "Centang pernyataan izin dulu: situs milikmu atau masuk ruang lingkup program resmi.", code: "scan.needConsent" });
+      const vt = await validateTarget(url);
+      if (vt.error) return sendJson(400, { error: vt.error, code: vt.code });
+      const runningAll = [...scanJobs.values()].filter((j) => j.status === "berjalan").length;
+      if (runningAll >= 3) return sendJson(429, { error: "Pemeriksaan lain masih berjalan. Tunggu sampai selesai.", code: "scan.busy" });
+      const job = { id: uid(), userId: null, target: vt.target, status: "berjalan", steps: ["Koneksi HTTPS", "Pengalihan HTTP ke HTTPS", "Sertifikat TLS", "Header keamanan", "Cookie & security.txt", "Paparan & konten", "Menyusun laporan"], stepIndex: 0, stepLabel: "Menyiapkan", percent: 0, cancelled: false, resultId: null };
+      scanJobs.set(job.id, job);
+      runScan(job).then(() => { lastScanOkAt = nowIso(); }).catch((e) => { job.status = "gagal"; job.error = "Pemeriksaan gagal di tengah jalan. Coba lagi."; logError("/api/scan/anon/start", e.message); });
+      return sendJson(202, { jobId: job.id });
+    }
+    const anonJobMatch = u.pathname.match(/^\/api\/scan\/anon\/job\/([a-z0-9]+)$/);
+    if (anonJobMatch && req.method === "GET") {
+      const job = scanJobs.get(anonJobMatch[1]);
+      if (!job || job.userId) return sendJson(404, { error: "Pekerjaan pemeriksaan tidak ditemukan." });
+      const STEPS_EN = ["HTTPS Connection", "HTTP to HTTPS Redirect", "TLS Certificate", "Security Headers", "Cookies & security.txt", "Exposure & content", "Building report"];
+      return sendJson(200, { status: job.status, percent: job.percent, stepIndex: job.stepIndex, stepLabel: job.stepLabel, stepLabelEn: STEPS_EN[job.stepIndex] || job.stepLabel, steps: job.steps, stepsEn: STEPS_EN, resultPublicId: job.resultPublicId || null, error: job.error || null });
+    }
+    const pubMatch = u.pathname.match(/^\/api\/public\/scans\/([a-z0-9]+)$/);
+    if (pubMatch && req.method === "GET") {
+      const sc = db.scans.find((x) => x.publicId === pubMatch[1] && x.isPublic !== false);
+      if (!sc) return sendJson(404, { error: "Hasil publik tidak ditemukan atau sudah dinonaktifkan pemiliknya." });
+      return sendJson(200, { publicId: sc.publicId, target: sc.target, host: sc.host, score: sc.score, grade: sc.grade, scannedAt: sc.scannedAt, findings: sc.findings, cert: sc.cert ? { issuer: sc.cert.issuer, validTo: sc.cert.validTo, daysLeft: sc.cert.daysLeft } : null });
+    }
+    const pubToggle = u.pathname.match(/^\/api\/scans\/([a-z0-9]+)\/public$/);
+    if (pubToggle && req.method === "POST") {
+      const user = needAuth(); if (!user) return;
+      const sc = db.scans.find((x) => x.id === pubToggle[1] && x.userId === user.id);
+      if (!sc) return sendJson(404, { error: "Hasil pemeriksaan tidak ditemukan." });
+      const { isPublic } = await readBody();
+      sc.isPublic = !!isPublic;
+      if (!sc.publicId) sc.publicId = pubId();
+      saveDb();
+      return sendJson(200, { ok: true, isPublic: sc.isPublic, publicId: sc.publicId });
+    }
+    const badgeMatch = u.pathname.match(/^\/badge\/([a-z0-9]+)\.svg$/);
+    if (badgeMatch && req.method === "GET") {
+      const sc = db.scans.find((x) => x.publicId === badgeMatch[1] && x.isPublic !== false);
+      if (!sc) { res.writeHead(404, { "Content-Type": "text/plain" }); return res.end("not found"); }
+      res.writeHead(200, { "Content-Type": "image/svg+xml", "Cache-Control": "public, max-age=3600" });
+      return res.end(badgeSvg(sc.score, sc.grade));
+    }
+    if (u.pathname === "/api/auth/webhook" && req.method === "POST") {
+      const user = needAuth(); if (!user) return;
+      if (planOf(user) !== "pro") return sendJson(403, { error: "Webhook adalah fitur Pro.", code: "plan.proOnly" });
+      const { url } = await readBody();
+      const wurl = String(url || "").trim();
+      if (wurl) {
+        const g = await guardUrl(wurl);
+        if (g.error) return sendJson(400, { error: "Alamat webhook tidak valid atau menunjuk jaringan internal.", code: "webhook.badUrl" });
+      }
+      user.webhookUrl = wurl;
+      saveDb();
+      return sendJson(200, { ok: true, webhookUrl: user.webhookUrl });
+    }
+    if (u.pathname === "/api/auth/webhook/test" && req.method === "POST") {
+      const user = needAuth(); if (!user) return;
+      if (planOf(user) !== "pro") return sendJson(403, { error: "Webhook adalah fitur Pro.", code: "plan.proOnly" });
+      if (!user.webhookUrl) return sendJson(400, { error: "Simpan alamat webhook dulu." });
+      const ok = await sendWebhook(user, { event: "test", app: "SIAP Aman", message: "Uji webhook SIAP Aman berhasil diterima.", sentAt: nowIso() });
+      return sendJson(ok ? 200 : 502, ok ? { ok: true } : { error: "Webhook tidak merespons sukses (2xx). Periksa alamat dan server penerima." });
+    }
     const jobMatch = u.pathname.match(/^\/api\/scan\/job\/([a-z0-9]+)$/);
     if (jobMatch && req.method === "GET") {
       const user = needAuth(); if (!user) return;
@@ -1604,12 +1814,26 @@ const server = http.createServer(async (req, res) => {
       return res.end('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n<url><loc>' + base + "/</loc><changefreq>weekly</changefreq></url>\n</urlset>\n");
     }
     if (u.pathname === "/favicon.ico") { res.writeHead(301, { Location: "/logo-icon.webp" }); return res.end(); }
-    let filePath = path.resolve(PUBLIC_DIR, "." + (u.pathname === "/" ? "/index.html" : u.pathname));
+    const rMatch = u.pathname.match(/^\/r\/([a-z0-9]+)$/);
+    let filePath = path.resolve(PUBLIC_DIR, "." + (u.pathname === "/" || rMatch ? "/index.html" : u.pathname));
     if (!filePath.startsWith(PUBLIC_DIR + path.sep)) { res.writeHead(403); return res.end("Dilarang"); }
     fs.readFile(filePath, (err, data) => {
       if (err) { res.writeHead(404); return res.end("Tidak ditemukan"); }
       if (filePath.endsWith("index.html")) {
-        const html = data.toString("utf8").split("__BASE__").join(baseUrl(req)).split("__APPVER__").join(APP_VERSION);
+        let html = data.toString("utf8").split("__BASE__").join(baseUrl(req)).split("__APPVER__").join(APP_VERSION);
+        if (rMatch) {
+          const sc = db.scans.find((x) => x.publicId === rMatch[1] && x.isPublic !== false);
+          if (sc) {
+            const escA = (t) => String(t).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+            const title = "Skor Keamanan " + sc.host + ": " + sc.score + "/100 (" + sc.grade + ") — SIAP Aman";
+            const desc = "Hasil pemeriksaan keamanan web lapisan standar untuk " + sc.host + ": skor " + sc.score + "/100 (nilai " + sc.grade + ") dari 41 pemeriksaan pasif SIAP Aman.";
+            html = html.replace(/<meta property="og:title" content="[^"]*">/, '<meta property="og:title" content="' + escA(title) + '">')
+              .replace(/<meta property="og:description" content="[^"]*">/, '<meta property="og:description" content="' + escA(desc) + '">')
+              .replace(/<meta name="twitter:title" content="[^"]*">/, '<meta name="twitter:title" content="' + escA(title) + '">')
+              .replace(/<meta name="twitter:description" content="[^"]*">/, '<meta name="twitter:description" content="' + escA(desc) + '">')
+              .replace(/<title>[^<]*<\/title>/, "<title>" + escA(title) + "</title>");
+          }
+        }
         res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-cache" });
         return res.end(html);
       }
@@ -1647,6 +1871,7 @@ async function runScheduledScans() {
           const bodyEn = "A scheduled scan found changes" + (dropped ? ": score dropped " + Math.abs(res.changes.scoreDelta) + " points" : "") + (highNew ? "; new findings: " + res.changes.newFindings.map((t) => t.titleEn || t.title || t).join(", ") : "") + ". Open SIAP Aman for details.";
           notify(sch.userId, title, body, titleEn, bodyEn);
           if (user) await sendEmail(user.email, "[SIAP Aman] " + (user.lang === "en" ? titleEn : title), (user.lang === "en" ? bodyEn : body) + "\n\nSIAP Aman — Sistem Informasi Akbar Platform");
+          if (user && user.webhookUrl) await sendWebhook(user, { event: "scan.change", app: "SIAP Aman", host: res.host, target: res.target, score: res.score, grade: res.grade, prevScore: res.changes ? res.changes.prevScore : null, scoreDelta: res.changes ? res.changes.scoreDelta : null, newFindings: res.changes ? res.changes.newFindings.map((t) => t.title || t) : [], url: (process.env.APP_URL || "") + "/r/" + (res.publicId || ""), scannedAt: res.scannedAt });
         }
       }
     } catch (e) { logError("/schedule", e.message); }
