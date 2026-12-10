@@ -403,7 +403,8 @@ function certInfo(hostname) {
         const c = lax.cert;
         const hostErr = tls.checkServerIdentity ? tls.checkServerIdentity(hostname, c) : null;
         const selfSigned = !!(c.issuer && c.subject && c.issuer.CN === c.subject.CN && (c.issuer.O || "") === (c.subject.O || ""));
-        return finish({ issuer: c.issuer ? (c.issuer.O || c.issuer.CN || "") : "", validFrom: c.valid_from, validTo: c.valid_to, daysLeft: Math.round((new Date(c.valid_to) - Date.now()) / 86400000), source: "live", chainValid: false, hostValid: !hostErr, selfSigned, chainError: String(strict.error || "") });
+        const altnameOnly = strict.error === "ERR_TLS_CERT_ALTNAME_INVALID";
+        return finish({ issuer: c.issuer ? (c.issuer.O || c.issuer.CN || "") : "", validFrom: c.valid_from, validTo: c.valid_to, daysLeft: Math.round((new Date(c.valid_to) - Date.now()) / 86400000), source: "live", chainValid: altnameOnly, hostValid: !hostErr, selfSigned, chainError: String(strict.error || "") });
       }
       fallback();
     })();
