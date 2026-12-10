@@ -14,7 +14,7 @@ const crypto = require("crypto");
 const { URL } = require("url");
 
 const PORT = process.env.PORT || 3000;
-const APP_VERSION = "1.17.2";
+const APP_VERSION = "1.17.3";
 const APP_URL = process.env.APP_URL || ("http://localhost:" + PORT);
 const PUBLIC_DIR = path.join(__dirname, "public");
 const DATA_DIR = process.env.DATA_DIR || __dirname;
@@ -1140,6 +1140,8 @@ function fetchJson(urlStr) {
     }).on("error", () => finish(null));
   });
 }
+function fmtTglId(v) { const d = new Date(v); if (isNaN(d)) return String(v || "").slice(0, 10); try { return d.toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }); } catch { return String(v).slice(0, 10); } }
+function fmtTglEn(v) { const d = new Date(v); if (isNaN(d)) return String(v || "").slice(0, 10); try { return d.toLocaleDateString("en-US", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }); } catch { return String(v).slice(0, 10); } }
 async function refreshPrograms() {
   const items = [];
   for (let page = 1; page <= 3; page++) {
@@ -1152,14 +1154,16 @@ async function refreshPrograms() {
   const paid = items.filter((p) => p.bounty && !p.disabled && !p.archived && p.public).map((p) => {
     const name = (p.business_unit && p.business_unit.name) || p.title;
     const isId = p.country === "ID" || ID_HINTS.some((h) => (name + " " + p.title).toLowerCase().includes(h));
-    return { name: name + " (YesWeHack)", detail: "Program bug bounty berbayar aktif. Hadiah " + (p.bounty_reward_min || "?") + "–" + (p.bounty_reward_max || "?") + " per laporan valid.", detailEn: "Active paid bug bounty program. Rewards " + (p.bounty_reward_min || "?") + "–" + (p.bounty_reward_max || "?") + " per valid report.", url: "https://www.yeswehack.com/programs/" + p.slug, isId, max: p.bounty_reward_max || 0 };
+    const fmtN = (n, en) => { try { return Number(n).toLocaleString(en ? "en-US" : "id-ID"); } catch { return String(n); } };
+    const rew = (en) => { const mn = p.bounty_reward_min, mx = p.bounty_reward_max; if (mn && mx) return "€" + fmtN(mn, en) + "–€" + fmtN(mx, en); if (mx) return (en ? "up to €" : "hingga €") + fmtN(mx, en); if (mn) return (en ? "from €" : "mulai €") + fmtN(mn, en); return en ? "per valid report (see official info)" : "per laporan valid (lihat info resmi)"; };
+    return { name: name + " (YesWeHack)", detail: "Program bug bounty berbayar aktif. Hadiah " + rew(0) + " per laporan valid.", detailEn: "Active paid bug bounty program. Rewards " + rew(1) + " per valid report.", url: "https://www.yeswehack.com/programs/" + p.slug, isId, max: p.bounty_reward_max || 0 };
   }).sort((a, b) => (b.isId - a.isId) || (b.max - a.max));
   const autoItems = [...paid.filter((p) => p.isId), ...paid.filter((p) => !p.isId).slice(0, 8)].map(({ name, detail, detailEn, url }) => ({ name, detail, detailEn, url }));
   let ctfItems = (programsCache && programsCache.ctfItems) || [];
   try {
     const startTs = Math.floor(Date.now() / 1000); const finishTs = startTs + 75 * 86400;
     const evs = await fetchJson("https://ctftime.org/api/v1/events/?limit=14&start=" + startTs + "&finish=" + finishTs);
-    if (Array.isArray(evs) && evs.length) ctfItems = evs.map((e) => ({ name: e.title + " (CTFtime)", detail: "Lomba CTF " + (e.format || "") + " mulai " + String(e.start || "").slice(0, 10) + " s.d. " + String(e.finish || "").slice(0, 10) + ". Penyelenggara: " + (e.organizers && e.organizers[0] ? e.organizers[0].name : "-") + ".", detailEn: (e.format || "") + " CTF competition from " + String(e.start || "").slice(0, 10) + " to " + String(e.finish || "").slice(0, 10) + ". Organizer: " + (e.organizers && e.organizers[0] ? e.organizers[0].name : "-") + ".", url: e.ctftime_url || e.url || "https://ctftime.org/" }));
+    if (Array.isArray(evs) && evs.length) ctfItems = evs.map((e) => ({ name: e.title + " (CTFtime)", detail: "Lomba CTF " + (e.format || "") + " mulai " + fmtTglId(e.start) + " s.d. " + fmtTglId(e.finish) + ". Penyelenggara: " + (e.organizers && e.organizers[0] ? e.organizers[0].name : "-") + ".", detailEn: (e.format || "") + " CTF competition from " + fmtTglEn(e.start) + " to " + fmtTglEn(e.finish) + ". Organizer: " + (e.organizers && e.organizers[0] ? e.organizers[0].name : "-") + ".", url: e.ctftime_url || e.url || "https://ctftime.org/" }));
   } catch {}
   const linkHealth = {};
   const baseUrls = [];
