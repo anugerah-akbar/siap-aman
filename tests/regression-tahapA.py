@@ -132,3 +132,7 @@ _srv2 = pathlib.Path(__file__).resolve().parent.parent.joinpath("server.js").rea
 ck("F: hadiah & tanggal Program rapi", "fmtTglId" in _srv2 and '"?"' not in _srv2.split("bounty_reward_min")[1][:400])
 ck("F: ruang widget dicadangkan", "#tsBox{min-height:65px}" in _idx)
 print(f"\nSAPUAN FINAL STATIS: {ok} lulus kumulatif, {fail} gagal")
+
+# --- Pemeriksaan tetap tanggal sertifikat (2026-12-11) ---
+ck("F2: tanggal sertifikat lokal semua tampilan", "locTgl(r.cert.validTo)" in _app and "function fDetail(f){ return locDates" in _app)
+print(f"\nF2 STATIS: {ok} lulus kumulatif, {fail} gagal")
