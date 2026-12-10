@@ -69,3 +69,15 @@ def tm(email):
 ta=tm("tidakada@test.id"); tb=tm("ujia@test.id")
 ck("timing login setara (dummy scrypt)",ta>0.02 and abs(ta-tb)<0.25,f"{ta:.3f} vs {tb:.3f}")
 print(f"\nTOTAL: {ok} lulus, {fail} gagal")
+
+# --- Pemeriksaan tetap Tahap B (statis, 2026-12-10) ---
+import pathlib
+_app = pathlib.Path(__file__).resolve().parent.parent.joinpath("public/app.js").read_text(encoding="utf-8")
+_idx = pathlib.Path(__file__).resolve().parent.parent.joinpath("public/index.html").read_text(encoding="utf-8")
+ck("B: pubToggle hanya di viewHasil", _app.count('id="pubToggle"') == 1 and _app.index('id="pubToggle"') > _app.index("async function viewHasil"))
+ck("B: tanpa alert/confirm bawaan", "alert(" not in _app.replace('role="alert"', "") and "confirm(" not in _app.replace("confirmDialog", ""))
+ck("B: turnstile compact sempit", 'size:window.innerWidth<400?"compact":"flexible"' in _app)
+ck("B: summary 44px", "summary{min-height:44px" in _idx)
+ck("B: tombol kontras AA", "background:#0d7a34" in _idx)
+ck("B: nav bawah label 2 baris", "font-size:11px;line-height:1.15" in _idx)
+print(f"\nTAHAP B STATIS: {ok} lulus kumulatif, {fail} gagal")
