@@ -76,10 +76,10 @@ _app = pathlib.Path(__file__).resolve().parent.parent.joinpath("public/app.js").
 _idx = pathlib.Path(__file__).resolve().parent.parent.joinpath("public/index.html").read_text(encoding="utf-8")
 ck("B: pubToggle hanya di viewHasil", _app.count('id="pubToggle"') == 1 and _app.index('id="pubToggle"') > _app.index("async function viewHasil"))
 ck("B: tanpa alert/confirm bawaan", "alert(" not in _app.replace('role="alert"', "") and "confirm(" not in _app.replace("confirmDialog", ""))
-ck("B: turnstile compact sempit", 'size:window.innerWidth<400?"compact":"flexible"' in _app)
+ck("B: turnstile compact sempit", 'size:window.innerWidth<640?"compact":"flexible"' in _app)
 ck("B: summary 44px", "summary{min-height:44px" in _idx)
 ck("B: tombol kontras AA", "background:#0d7a34" in _idx)
-ck("B: nav bawah label 2 baris", "font-size:11px;line-height:1.15" in _idx)
+ck("B: nav bawah label pendek anti-luap", "font-size:11px;line-height:1.1;overflow-wrap:anywhere" in _idx and "bnShort" in _app)
 print(f"\nTAHAP B STATIS: {ok} lulus kumulatif, {fail} gagal")
 
 # --- Pemeriksaan tetap Tahap C (statis, 2026-12-10) ---
@@ -93,7 +93,7 @@ print(f"\nTAHAP C STATIS: {ok} lulus kumulatif, {fail} gagal")
 # --- Pemeriksaan tetap Tahap D (statis, 2026-12-11) ---
 _sw = pathlib.Path(__file__).resolve().parent.parent.joinpath("public/sw.js")
 ck("D: service worker ada & berstrategi", _sw.exists() and "skipWaiting" in _sw.read_text(encoding="utf-8") and "/api/" in _sw.read_text(encoding="utf-8"))
-ck("D: registrasi SW + tombol pasang", "serviceWorker" in _app and "beforeinstallprompt" in _app and "installBtn" in _app)
+ck("D: registrasi SW tanpa tombol pasang (keputusan pengguna)", "serviceWorker" in _app and "beforeinstallprompt" not in _app and "installBtn" not in _app)
 ck("D: apple-touch-icon", "apple-touch-icon" in _idx)
 print(f"\nTAHAP D STATIS: {ok} lulus kumulatif, {fail} gagal")
 _swtxt = _sw.read_text(encoding="utf-8") if _sw.exists() else ""
@@ -106,7 +106,7 @@ ck("R2: saringan terbaca tema terang", "var(--chip" not in _idx and ".filtrow bu
 ck("R2: saringan Info", 'data-filt="info"' in _app)
 ck("R2: label kekuatan kata sandi", "Kekuatan kata sandi" in _app)
 ck("R2: footer menempel bawah", "margin-top:auto" in _idx)
-ck("R2: pil nav aktif jelas", ".nav a.on{color:#fff;background:#0d7a34}" in _idx)
+ck("R2: pil nav aktif jelas", ".nav a.on" in _idx and "background:#0d7a34" in _idx)
 _srv = pathlib.Path(__file__).resolve().parent.parent.joinpath("server.js").read_text(encoding="utf-8")
 ck("R2: tanggal sertifikat lokal", "fmtTgl" in _srv)
 ck("R2: badge rapat", "text-anchor=\"middle\"" in _srv)
@@ -138,3 +138,71 @@ ck("F2: tanggal sertifikat lokal semua tampilan", "locTgl(r.cert.validTo)" in _a
 print(f"\nF2 STATIS: {ok} lulus kumulatif, {fail} gagal")
 ck("F3: tanggal sertifikat UTC konsisten", 'timeZone:"UTC"' in _app and 'language:LANG==="en"?"en":"id"' in _app)
 print(f"\nF3 STATIS: {ok} lulus kumulatif, {fail} gagal")
+
+# --- Pemeriksaan tetap Audit Putaran 3 (2026-12-11) ---
+_srv3 = pathlib.Path(__file__).resolve().parent.parent.joinpath("server.js").read_text(encoding="utf-8")
+ck("A3: webhook pin IP ber-family (D-02)", "pinnedLookup(g.ip, g.family)" in _srv3)
+ck("A3: bukti cookie teredaksi (D-01)", "cookieEvidence" in _srv3 and "•••" in _srv3 and 'cookies.join' not in _srv3)
+ck("A3: rahasia TOTP terenkripsi (D-04)", "enc:v1:" in _srv3 and "createCipheriv" in _srv3)
+ck("A3: v1 job terdaftar konkurensi (D-03)", _srv3.count("scanJobs.set(job.id, job)") >= 3)
+ck("A3: undangan tim menunggu persetujuan (D-11)", 'status: "diundang"' in _srv3 and "/api/team/respond" in _srv3)
+ck("A3: Turnstile sebelum validasi target anon (D-08)", _srv3.split("/api/scan/anon/start")[1].index("checkTurnstile") < _srv3.split("/api/scan/anon/start")[1].index("validateTarget"))
+ck("A3: body terlalu besar menghentikan handler (D-09)", "tooLarge: true" in _srv3)
+ck("A3: tanpa onclick inline (D-05)", 'onclick="route()"' not in _app and "data-retry" in _app)
+ck("A3: label nav bawah pendek + aria-current (P1-1/P2-7)", "bnShort" in _app and 'aria-current="page"' in _app)
+ck("A3: menu aktif ikut tema (P2-1)", ".bottomnav a.on{color:var(--ok)" in _idx)
+ck("A3: target sentuh tren 24 + keyboard (P1-2)", 'r="24"' in _app and 'tabindex="0"' in _app)
+ck("A3: Belajar tanpa render ulang (P1-3)", "cb.closest(\".card\")" in _app)
+ck("A3: garis kolom kuat (P2-3)", "--line-strong" in _idx)
+ck("A3: logo ramping", pathlib.Path(__file__).resolve().parent.parent.joinpath("public/logo-wordmark.webp").stat().st_size < 30000)
+print(f"\nAUDIT PUTARAN 3 STATIS: {ok} lulus kumulatif, {fail} gagal")
+
+# --- Dinamis Audit Putaran 3 ---
+import threading, hmac as _hmac, hashlib as _hl, base64 as _b64, struct as _st
+# A3-D1: v1 konkuren -> satu 429 scan.busy
+_res=[]
+def _v1(): _res.append(req("POST","/api/v1/scan",{"url":"example.com"},hdr={"X-API-Key":key or ""})[0])
+_th=[threading.Thread(target=_v1) for _ in range(2)]
+[t.start() for t in _th]; [t.join() for t in _th]
+ck("A3-D1: v1 konkuren satu ditolak busy", sorted(_res)==[200,429], str(_res))
+# A3-D2: undangan tim menunggu persetujuan
+st,_,t=req("POST","/api/auth/register",{"name":"Uji B","email":"ujib2@test.id","password":"KataSandiKuat123!"})
+tokB=json.loads(t).get("token")
+db=json.load(open(os.environ.get("SIAP_TEST_DB","/tmp/auditA/data/db.json")))
+for u in db["users"]:
+    if u["email"]=="ujib2@test.id": u["emailVerified"]=True
+json.dump(db,open(os.environ.get("SIAP_TEST_DB","/tmp/auditA/data/db.json"),"w"))
+st,_,t=req("POST","/api/team",{"name":"Tim Uji"},tokA)
+st,_,t=req("POST","/api/team/invite",{"email":"ujib2@test.id","role":"anggota"},tokA)
+ck("A3-D2: undangan terkirim",st==200,str(st))
+st,_,t=req("GET","/api/team",tok=tokB); ck("A3-D2: belum jadi anggota sebelum terima",json.loads(t).get("team") is None)
+st,_,t=req("GET","/api/team/invites",tok=tokB); _inv=json.loads(t).get("invites") or []
+ck("A3-D2: undangan terlihat penerima",len(_inv)==1,str(st))
+st,_,t=req("POST","/api/team/respond",{"teamId":_inv[0]["teamId"] if _inv else "x","accept":True},tokB)
+st,_,t=req("GET","/api/team",tok=tokB); ck("A3-D2: anggota sesudah terima",json.loads(t).get("team") is not None)
+# A3-D3: rahasia TOTP terenkripsi di db
+st,_,t=req("POST","/api/auth/2fa/setup",{},tokB); _sec=json.loads(t).get("secret") or ""
+_k=_b64.b32decode(_sec); _ctr=int(time.time())//30
+_h=_hmac.new(_k,_st.pack(">Q",_ctr),_hl.sha1).digest(); _o=_h[-1]&15
+_code=str(((_h[_o]&127)<<24|(_h[_o+1]&255)<<16|(_h[_o+2]&255)<<8|(_h[_o+3]&255))%1000000).zfill(6)
+st,_,t=req("POST","/api/auth/2fa/enable",{"code":_code},tokB)
+db=json.load(open(os.environ.get("SIAP_TEST_DB","/tmp/auditA/data/db.json")))
+_ub=[u for u in db["users"] if u["email"]=="ujib2@test.id"][0]
+ck("A3-D3: 2FA aktif + rahasia terenkripsi",st==200 and str(_ub.get("twofaSecret","")).startswith("enc:v1:"),str(st))
+# A3-D4: bukti cookie publik teredaksi
+st,_,t=req("POST","/api/scan/anon/start",{"url":"www.google.com","authorized":True})
+_jid=json.loads(t).get("jobId"); _pid=None
+for _ in range(40):
+    time.sleep(3)
+    st,_,t=req("GET","/api/scan/anon/job/"+str(_jid))
+    _d=json.loads(t)
+    if _d.get("status")=="selesai": _pid=_d.get("resultPublicId"); break
+    if _d.get("status")=="gagal": break
+_ev=""
+if _pid:
+    st,_,t=req("GET","/api/public/scans/"+_pid)
+    for f in json.loads(t).get("findings",[]):
+        if f.get("id") in ("cookie","cookiesamesite"): _ev+=(f.get("evidence") or "")+"\n"
+ck("A3-D4: nilai cookie tidak bocor di bukti publik", bool(_pid) and not re.search(r"=[A-Za-z0-9_\-]{16,}",_ev) and ("•••" in _ev or _ev.strip()==""), str(_pid))
+print(f"\nAUDIT PUTARAN 3 DINAMIS: {ok} lulus kumulatif, {fail} gagal")
+print(f"\nTOTAL: {ok} lulus, {fail} gagal")

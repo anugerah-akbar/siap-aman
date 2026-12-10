@@ -14,7 +14,7 @@ const crypto = require("crypto");
 const { URL } = require("url");
 
 const PORT = process.env.PORT || 3000;
-const APP_VERSION = "1.17.10";
+const APP_VERSION = "1.17.11";
 const APP_URL = process.env.APP_URL || ("http://localhost:" + PORT);
 const PUBLIC_DIR = path.join(__dirname, "public");
 const DATA_DIR = process.env.DATA_DIR || __dirname;
@@ -71,6 +71,7 @@ function passwordPolicyError(pw) {
   if (pw.length > 128) return "Kata sandi maksimal 128 karakter.";
   return "";
 }
+// Catatan tradeoff: pemeriksaan HIBP fail-open bila jaringan HIBP gagal, agar pendaftaran tidak terkunci gangguan pihak ketiga; kata sandi tetap wajib lolos kebijakan kekuatan.
 async function passwordBreached(pw) {
   try {
     const h = crypto.createHash("sha1").update(pw).digest("hex").toUpperCase();
@@ -110,8 +111,8 @@ function checkTurnstile(token, ip){
   if(!secret) return Promise.resolve(true);
   return new Promise((resolve)=>{
     const body = "secret="+encodeURIComponent(secret)+"&response="+encodeURIComponent(token||"")+"&remoteip="+encodeURIComponent(ip||"");
-    const r = https.request("https://challenges.cloudflare.com/turnstile/v0/siteverify", { method:"POST", headers:{ "Content-Type":"application/x-www-form-urlencoded" } }, (res)=>{ let b=""; res.on("data",c=>b+=c); res.on("end",()=>{ try{ resolve(!!JSON.parse(b).success); }catch{ resolve(false); } }); });
-    r.on("error",()=>resolve(false)); r.end(body);
+    const r = https.request("https://challenges.cloudflare.com/turnstile/v0/siteverify", { method:"POST", timeout: 5000, headers:{ "Content-Type":"application/x-www-form-urlencoded" } }, (res)=>{ let b=""; res.on("data",c=>b+=c); res.on("end",()=>{ try{ resolve(!!JSON.parse(b).success); }catch{ resolve(false); } }); });
+    r.on("timeout",()=>{ r.destroy(); resolve(false); }); r.on("error",()=>resolve(false)); r.end(body);
   });
 }
 async function sendVerifyEmail(user, req, kind, newEmail){
@@ -194,6 +195,11 @@ const B32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 function b32encode(buf){ let bits=0,val=0,out=""; for(const b of buf){ val=(val<<8)|b; bits+=8; while(bits>=5){ out+=B32[(val>>>(bits-5))&31]; bits-=5; } } if(bits>0) out+=B32[(val<<(5-bits))&31]; return out; }
 function b32decode(str){ let bits=0,val=0; const out=[]; for(const c of String(str).toUpperCase().replace(/[^A-Z2-7]/g,"")){ val=(val<<5)|B32.indexOf(c); bits+=5; if(bits>=8){ out.push((val>>>(bits-8))&255); bits-=8; } } return Buffer.from(out); }
 function totp(secretB32, t){ const key=b32decode(secretB32); const counter=Math.floor((t||Date.now())/30000); const msg=Buffer.alloc(8); msg.writeBigUInt64BE(BigInt(counter)); const h=crypto.createHmac("sha1",key).update(msg).digest(); const off=h[h.length-1]&15; const code=((h[off]&127)<<24)|((h[off+1]&255)<<16)|((h[off+2]&255)<<8)|(h[off+3]&255); return String(code%1000000).padStart(6,"0"); }
+// Rahasia TOTP dienkripsi AES-256-GCM; kunci dari env TOTP_ENC_KEY atau berkas kunci terpisah (tidak ikut cadangan db.json).
+let _totpKey = null;
+function totpKey(){ if (_totpKey) return _totpKey; const env = process.env.TOTP_ENC_KEY; if (env) { const b = Buffer.from(env, /^[0-9a-f]{64}$/i.test(env) ? "hex" : "base64"); if (b.length === 32) { _totpKey = b; return b; } } const kf = path.join(DATA_DIR, ".totp-key"); try { const b = Buffer.from(fs.readFileSync(kf, "utf8").trim(), "hex"); if (b.length === 32) { _totpKey = b; return b; } } catch {} const b = crypto.randomBytes(32); try { fs.writeFileSync(kf, b.toString("hex"), { mode: 0o600 }); } catch {} _totpKey = b; return b; }
+function encSecret(plain){ const iv = crypto.randomBytes(12); const c = crypto.createCipheriv("aes-256-gcm", totpKey(), iv); const enc = Buffer.concat([c.update(String(plain), "utf8"), c.final()]); return "enc:v1:" + iv.toString("base64") + ":" + c.getAuthTag().toString("base64") + ":" + enc.toString("base64"); }
+function decSecret(stored){ const v = String(stored || ""); if (!v.startsWith("enc:v1:")) return v; try { const parts = v.split(":"); const d = crypto.createDecipheriv("aes-256-gcm", totpKey(), Buffer.from(parts[2], "base64")); d.setAuthTag(Buffer.from(parts[3], "base64")); return Buffer.concat([d.update(Buffer.from(parts[4], "base64")), d.final()]).toString("utf8"); } catch { return ""; } }
 function totpCounterOk(user, code){
   if (!user || !user.twofaSecret || !code) return false;
   const c = String(code).replace(/\D/g, "");
@@ -202,7 +208,7 @@ function totpCounterOk(user, code){
   for (const d of [-1, 0, 1]) {
     const counter = nowC + d;
     if (counter <= (user.totpLastCounter || 0)) continue;
-    if (totp(user.twofaSecret, counter * 30000 + 1) === c) { user.totpLastCounter = counter; return true; }
+    if (totp(decSecret(user.twofaSecret), counter * 30000 + 1) === c) { user.totpLastCounter = counter; return true; }
   }
   return false;
 }
@@ -227,7 +233,7 @@ setInterval(backupDb, 24*3600*1000); setTimeout(backupDb, 5000);
 
 function isOwner(u){ const oe=(process.env.OWNER_EMAIL||"").toLowerCase(); return oe ? u.email===oe : (db.users[0] && db.users[0].id===u.id); }
 function planOf(u) { return isOwner(u) ? "pro" : u.plan; }
-function publicUser(u) { return { id: u.id, name: u.name, email: u.email, plan: planOf(u), createdAt: u.createdAt, twofa: !!u.twofaSecret, lang: u.lang||"id", hasApiKey: !!u.apiKeyHash, isOwner: isOwner(u), emailVerified: u.emailVerified !== false, webhookUrl: u.webhookUrl || "" }; }
+function publicUser(u) { return { id: u.id, name: u.name, email: u.email, plan: planOf(u), createdAt: u.createdAt, twofa: !!u.twofaSecret, lang: u.lang||"id", hasApiKey: !!u.apiKeyHash, apiKeyLast4: u.apiKeyLast4 || "", isOwner: isOwner(u), emailVerified: u.emailVerified !== false, webhookUrl: u.webhookUrl || "" }; }
 function logError(pathname, message){ try{ db.errors.unshift({ id: uid(), at: nowIso(), path: pathname||"", message: String(message||"").slice(0,300) }); db.errors=db.errors.slice(0,100); saveDb(); }catch{} }
 function notify(userId, title, body, titleEn, bodyEn){
   db.notifications.unshift({ id: uid(), userId, title, body, titleEn: titleEn || "", bodyEn: bodyEn || "", at: nowIso(), read: false });
@@ -241,16 +247,16 @@ function sendEmail(to, subject, text){
   if (brevoKey) {
     return new Promise((resolve) => {
       const body = JSON.stringify({ sender: { name: "SIAP Aman", email: senderAddr() }, to: [{ email: to }], subject, textContent: text });
-      const req = https.request("https://api.brevo.com/v3/smtp/email", { method: "POST", headers: { "api-key": brevoKey, "Content-Type": "application/json", Accept: "application/json" } }, (res) => { res.resume(); resolve(res.statusCode < 300); });
-      req.on("error", () => resolve(false)); req.end(body);
+      const req = https.request("https://api.brevo.com/v3/smtp/email", { method: "POST", timeout: 5000, headers: { "api-key": brevoKey, "Content-Type": "application/json", Accept: "application/json" } }, (res) => { res.resume(); resolve(res.statusCode < 300); });
+      req.on("timeout", () => { req.destroy(); resolve(false); }); req.on("error", () => resolve(false)); req.end(body);
     });
   }
   const key = process.env.RESEND_API_KEY;
   if (!key) { console.log("[SIAP Aman] Email untuk " + to + ": " + subject); return Promise.resolve(false); }
   return new Promise((resolve) => {
     const body = JSON.stringify({ from: process.env.EMAIL_FROM || "SIAP Aman <onboarding@resend.dev>", to: [to], subject, text });
-    const req = https.request("https://api.resend.com/emails", { method: "POST", headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" } }, (res) => { res.resume(); resolve(res.statusCode < 300); });
-    req.on("error", () => resolve(false)); req.end(body);
+    const req = https.request("https://api.resend.com/emails", { method: "POST", timeout: 5000, headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" } }, (res) => { res.resume(); resolve(res.statusCode < 300); });
+    req.on("timeout", () => { req.destroy(); resolve(false); }); req.on("error", () => resolve(false)); req.end(body);
   });
 }
 
@@ -522,7 +528,7 @@ async function sendWebhook(user, payload) {
       const r = lib.request({
         hostname: u.hostname, port: u.port ? Number(u.port) : (u.protocol === "https:" ? 443 : 80),
         path: u.pathname + u.search, method: "POST", servername: u.hostname,
-        lookup: pinnedLookup(g.ip), timeout: 6000,
+        lookup: pinnedLookup(g.ip, g.family), timeout: 6000,
         headers: { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body), "User-Agent": "SIAP-Aman-Webhook/1.0" }
       }, (res) => { res.resume(); res.on("end", () => resolve(res.statusCode || 0)); });
       r.on("timeout", () => { r.destroy(); resolve(0); });
@@ -545,7 +551,7 @@ async function runScan(job) {
   let u;
   try { u = new URL(urlStr); } catch { job.status = "gagal"; job.error = "Alamat situs tidak valid."; return; }
   u.username = ""; u.password = ""; u.search = ""; u.hash = "";
-  const host = u.hostname.toLowerCase();
+  const hostBare = u.hostname.toLowerCase().replace(/^\[|\]$/g, ""); const host = net.isIP(hostBare) === 6 ? "[" + hostBare + "]" : hostBare;
   const displayTarget = u.toString();
   const findings = [];
   const cancelled = () => job.cancelled;
@@ -570,8 +576,8 @@ async function runScan(job) {
   else findings.push(finding("redirect", "Pengalihan HTTP ke HTTPS", "gagal", "tinggi", "HTTP tidak dialihkan ke HTTPS" + (httpRes.error ? " (" + httpRes.error + ")" : " (berhenti di " + httpFinal + ")") + ".", "Data pengunjung bisa disadap atau diubah di tengah jalan (man-in-the-middle).", "Atur server agar semua permintaan HTTP dialihkan permanen (301) ke HTTPS.", chainText || ("GET http://" + host + "/\n→ " + (httpRes.error || httpRes.status)), { title: "HTTP to HTTPS Redirect", detail: "HTTP is not redirected to HTTPS" + (httpRes.error ? " (" + httpRes.error + ")" : " (stops at " + httpFinal + ")") + ".", impact: "Visitor data can be intercepted or altered in transit (man-in-the-middle).", fix: "Configure the server to permanently redirect (301) all HTTP requests to HTTPS." }));
 
   setStep(2, "Sertifikat TLS");
-  const cert = await certInfo(host);
-  const tlsDeep = await tlsDeepInfo(host);
+  const cert = await certInfo(hostBare);
+  const tlsDeep = await tlsDeepInfo(hostBare);
   if (cancelled()) return;
   const fmtTgl = (v, en) => { const d = new Date(v); if (isNaN(d)) return v; try { return d.toLocaleDateString(en ? "en-US" : "id-ID", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }); } catch { return v; } };
   const certEv = cert ? ("Penerbit: " + cert.issuer + "\nBerlaku: " + fmtTgl(cert.validFrom) + " s.d. " + fmtTgl(cert.validTo)) : "Koneksi TLS ke " + host + ":443 gagal dibaca.";
@@ -631,11 +637,12 @@ async function runScan(job) {
 
   setStep(4, "Cookie & security.txt");
   const cookies = [...(h["set-cookie"] || []), ...(httpsRes.chainCookies || [])];
+  const cookieEvidence = cookies.map((c) => { const parts = String(c).split(";"); const first = parts[0] || ""; const eq = first.indexOf("="); const nm = (eq >= 0 ? first.slice(0, eq) : first).trim(); return nm + "=•••" + (parts.length > 1 ? ";" + parts.slice(1).join(";") : ""); }).join("\n");
   if (!cookies.length) findings.push(finding("cookie", "Keamanan Cookie", "info", "-", "Tidak ada cookie yang dikirim pada respons awal, jadi tidak dinilai.", "", "", "Respons tidak memuat header Set-Cookie.", { title: "Cookie Security", detail: "No cookies were sent in the initial response, so this was not assessed.", evidence: "The response contains no Set-Cookie header." }));
   else {
     const bad = cookies.filter((c) => !/secure/i.test(c) || !/httponly/i.test(c));
-    if (bad.length) findings.push(finding("cookie", "Keamanan Cookie", "peringatan", "sedang", bad.length + " dari " + cookies.length + " cookie tidak memakai Secure dan/atau HttpOnly.", "Cookie bisa dicuri lewat koneksi tidak aman atau skrip jahat.", "Pasang bendera Secure, HttpOnly, dan SameSite pada cookie.", cookies.join("\n"), { title: "Cookie Security", detail: bad.length + " of " + cookies.length + " cookies do not use Secure and/or HttpOnly.", impact: "Cookies can be stolen over insecure connections or by malicious scripts.", fix: "Set the Secure, HttpOnly, and SameSite flags on cookies." }));
-    else findings.push(finding("cookie", "Keamanan Cookie", "lolos", "-", "Semua cookie memakai Secure dan HttpOnly.", "", "", cookies.join("\n"), { title: "Cookie Security", detail: "All cookies use Secure and HttpOnly." }));
+    if (bad.length) findings.push(finding("cookie", "Keamanan Cookie", "peringatan", "sedang", bad.length + " dari " + cookies.length + " cookie tidak memakai Secure dan/atau HttpOnly.", "Cookie bisa dicuri lewat koneksi tidak aman atau skrip jahat.", "Pasang bendera Secure, HttpOnly, dan SameSite pada cookie.", cookieEvidence, { title: "Cookie Security", detail: bad.length + " of " + cookies.length + " cookies do not use Secure and/or HttpOnly.", impact: "Cookies can be stolen over insecure connections or by malicious scripts.", fix: "Set the Secure, HttpOnly, and SameSite flags on cookies." }));
+    else findings.push(finding("cookie", "Keamanan Cookie", "lolos", "-", "Semua cookie memakai Secure dan HttpOnly.", "", "", cookieEvidence, { title: "Cookie Security", detail: "All cookies use Secure and HttpOnly." }));
   }
   const sec = await req2("https://" + host + "/.well-known/security.txt", { timeout: 7000, bodyCap: 32768 });
   const secBody = sec.body || "";
@@ -813,7 +820,7 @@ async function runScan(job) {
     if (TWO_LABEL_SUFFIXES.includes(last2) || SHARED_SUFFIXES.includes(last2)) return parts.slice(-3).join(".");
     return last2;
   };
-  const rootDomain = registrableDomain(host);
+  const rootDomain = registrableDomain(hostBare);
   const [spfRecs, dmarcRecs] = await Promise.all([txtRecords(rootDomain), txtRecords("_dmarc." + rootDomain)]);
   const spf = spfRecs.find((x) => /^v=spf1/i.test(x)) || "";
   const dmarc = dmarcRecs.find((x) => /^v=DMARC1/i.test(x)) || "";
@@ -873,7 +880,7 @@ async function runScan(job) {
   if (dbl === null) blErrors.push("Spamhaus DBL"); else { blChecked.push("Spamhaus DBL"); if (dbl.some((a) => a.startsWith("127.0.1."))) blHits.push("Spamhaus DBL (" + dbl.join(", ") + ")"); }
   const surbl = await dohA(rootDomain + ".multi.surbl.org");
   if (surbl === null) blErrors.push("SURBL"); else { blChecked.push("SURBL"); if (surbl.some((a) => a.startsWith("127.0.0."))) blHits.push("SURBL (" + surbl.join(", ") + ")"); }
-  const resolvedHost = await resolvePublic(host);
+  const resolvedHost = await resolvePublic(hostBare);
   if (resolvedHost && /^\d+\.\d+\.\d+\.\d+$/.test(resolvedHost.ip)) {
     const rev = resolvedHost.ip.split(".").reverse().join(".");
     const zen = await dohA(rev + ".zen.spamhaus.org");
@@ -928,9 +935,9 @@ async function runScan(job) {
   if (cookies.length) {
     const noSame = cookies.filter((c) => !/samesite=/i.test(c));
     const badPrefix = cookies.filter((c) => /^__host-/i.test(c) && (!/secure/i.test(c) || /domain=/i.test(c) || !/path=\//i.test(c)));
-    if (badPrefix.length) findings.push(finding("cookiesamesite", "SameSite & Awalan Cookie", "peringatan", "sedang", "Cookie berawalan __Host- tidak memenuhi syaratnya (harus Secure, Path=/, tanpa Domain).", "Awalan __Host- yang salah memberi rasa aman palsu dan cookie bisa ditimpa subdomain.", "Perbaiki cookie __Host-: tambahkan Secure dan Path=/, hapus atribut Domain.", badPrefix.join("\n"), { title: "Cookie SameSite & Prefixes", detail: "__Host- prefixed cookies do not meet their requirements (must be Secure, Path=/, no Domain).", impact: "A wrong __Host- prefix gives false assurance and cookies can be overwritten by subdomains.", fix: "Fix __Host- cookies: add Secure and Path=/, remove the Domain attribute." }));
-    else if (noSame.length) findings.push(finding("cookiesamesite", "SameSite & Awalan Cookie", "peringatan", "rendah", noSame.length + " dari " + cookies.length + " cookie tidak memakai SameSite.", "Tanpa SameSite, cookie lebih mudah disalahgunakan serangan CSRF lintas situs.", "Pasang SameSite=Lax (atau Strict untuk cookie sesi sensitif).", cookies.join("\n"), { title: "Cookie SameSite & Prefixes", detail: noSame.length + " of " + cookies.length + " cookies do not use SameSite.", impact: "Without SameSite, cookies are easier to abuse in cross-site CSRF attacks.", fix: "Set SameSite=Lax (or Strict for sensitive session cookies)." }));
-    else findings.push(finding("cookiesamesite", "SameSite & Awalan Cookie", "lolos", "-", "Semua cookie memakai SameSite dan awalan cookie benar.", "", "", cookies.join("\n"), { title: "Cookie SameSite & Prefixes", detail: "All cookies use SameSite and cookie prefixes are correct." }));
+    if (badPrefix.length) findings.push(finding("cookiesamesite", "SameSite & Awalan Cookie", "peringatan", "sedang", "Cookie berawalan __Host- tidak memenuhi syaratnya (harus Secure, Path=/, tanpa Domain).", "Awalan __Host- yang salah memberi rasa aman palsu dan cookie bisa ditimpa subdomain.", "Perbaiki cookie __Host-: tambahkan Secure dan Path=/, hapus atribut Domain.", cookieEvidence, { title: "Cookie SameSite & Prefixes", detail: "__Host- prefixed cookies do not meet their requirements (must be Secure, Path=/, no Domain).", impact: "A wrong __Host- prefix gives false assurance and cookies can be overwritten by subdomains.", fix: "Fix __Host- cookies: add Secure and Path=/, remove the Domain attribute." }));
+    else if (noSame.length) findings.push(finding("cookiesamesite", "SameSite & Awalan Cookie", "peringatan", "rendah", noSame.length + " dari " + cookies.length + " cookie tidak memakai SameSite.", "Tanpa SameSite, cookie lebih mudah disalahgunakan serangan CSRF lintas situs.", "Pasang SameSite=Lax (atau Strict untuk cookie sesi sensitif).", cookieEvidence, { title: "Cookie SameSite & Prefixes", detail: noSame.length + " of " + cookies.length + " cookies do not use SameSite.", impact: "Without SameSite, cookies are easier to abuse in cross-site CSRF attacks.", fix: "Set SameSite=Lax (or Strict for sensitive session cookies)." }));
+    else findings.push(finding("cookiesamesite", "SameSite & Awalan Cookie", "lolos", "-", "Semua cookie memakai SameSite dan awalan cookie benar.", "", "", cookieEvidence, { title: "Cookie SameSite & Prefixes", detail: "All cookies use SameSite and cookie prefixes are correct." }));
   } else findings.push(finding("cookiesamesite", "SameSite & Awalan Cookie", "info", "-", "Tidak ada cookie pada respons awal, jadi tidak dinilai.", "", "", "Respons tidak memuat header Set-Cookie.", { title: "Cookie SameSite & Prefixes", detail: "No cookies in the initial response, so this was not assessed.", evidence: "The response contains no Set-Cookie header." }));
   // SRI skrip & stylesheet eksternal
   const scriptTags = [...homeBody.matchAll(/<script[^>]+src\s*=\s*["']([^"']+)["'][^>]*>/gi)];
@@ -1025,7 +1032,7 @@ async function runScan(job) {
   } else skipInfo("adminpanel", "Panel Admin & Dokumentasi API Terbuka", "Admin Panels & API Docs Exposed");
   if (cancelled()) return;
   // Kekuatan kunci sertifikat
-  const keyInfo = await certKeyInfo(host);
+  const keyInfo = await certKeyInfo(hostBare);
   if (keyInfo && keyInfo.bits) {
     const weakKey = (keyInfo.kind === "RSA" && keyInfo.bits < 2048) || (keyInfo.kind === "EC" && keyInfo.bits < 256);
     if (weakKey) findings.push(finding("certkey", "Kekuatan Kunci Sertifikat", "gagal", "sedang", "Kunci sertifikat " + keyInfo.kind + " hanya " + keyInfo.bits + "-bit (di bawah standar).", "Kunci lemah lebih mudah dipecahkan sehingga enkripsi bisa dibuka penyerang.", "Terbitkan ulang sertifikat dengan RSA 2048+ atau ECDSA P-256.", "Jenis kunci: " + keyInfo.kind + " " + keyInfo.bits + "-bit\nOCSP stapling: " + (keyInfo.ocsp ? "aktif" : "tidak terdeteksi"), { title: "Certificate Key Strength", detail: "The " + keyInfo.kind + " certificate key is only " + keyInfo.bits + "-bit (below standard).", impact: "Weak keys are easier to break, so encryption can be opened by attackers.", fix: "Reissue the certificate with RSA 2048+ or ECDSA P-256.", evidence: "Key type: " + keyInfo.kind + " " + keyInfo.bits + "-bit\nOCSP stapling: " + (keyInfo.ocsp ? "active" : "not detected") }));
@@ -1304,7 +1311,7 @@ const server = http.createServer(async (req, res) => {
   res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
   const u = new URL(req.url, "http://localhost");
   const sendJson = (code, obj, extraHeaders) => { if (res.headersSent || res.writableEnded) return; res.writeHead(code, Object.assign({ "Content-Type": "application/json" }, extraHeaders || {})); res.end(JSON.stringify(obj)); };
-  const readBody = () => new Promise((resolve) => { let b = ""; let size = 0; let over = false; req.on("data", (c) => { size += c.length; if (size > 65536) { if (!over) { over = true; try { res.writeHead(413, { "Content-Type": "application/json; charset=utf-8" }); res.end(JSON.stringify({ error: "Isi permintaan terlalu besar.", code: "generic" })); } catch {} resolve({ __tooLarge: true }); } } else b += c; }); req.on("end", () => { if (over) return; try { resolve(JSON.parse(b || "{}")); } catch { resolve({}); } }); req.on("error", () => resolve({})); });
+  const readBody = () => new Promise((resolve, reject) => { let b = ""; let size = 0; let over = false; req.on("data", (c) => { size += c.length; if (size > 65536) { if (!over) { over = true; try { res.writeHead(413, { "Content-Type": "application/json; charset=utf-8" }); res.end(JSON.stringify({ error: "Isi permintaan terlalu besar.", code: "generic" })); } catch {} reject(Object.assign(new Error("tooLarge"), { tooLarge: true })); } } else b += c; }); req.on("end", () => { if (over) return; try { resolve(JSON.parse(b || "{}")); } catch { resolve({}); } }); req.on("error", () => resolve({})); });
   const me = () => userFromReq(req);
   const needAuth = () => { const user = me(); if (!user) sendJson(401, { error: "Silakan masuk dulu.", code: "auth.needLogin" }); return user; };
   const needVerified = (user) => { if (user.emailVerified === false && !isOwner(user)) { sendJson(403, { error: "Konfirmasi email dulu sebelum memakai fitur ini. Tautan konfirmasi ada di emailmu atau minta lagi dari halaman Akun Saya.", code: "auth.needVerify" }); return false; } return true; };
@@ -1316,10 +1323,11 @@ const server = http.createServer(async (req, res) => {
     let tu;
     try { tu = new URL(t); } catch { return { error: "Alamat situs tidak valid.", code: "scan.badTarget" }; }
     if (tu.username || tu.password) return { error: "Alamat tidak boleh memuat nama pengguna/kata sandi.", code: "scan.badTarget" };
-    if (!tu.hostname.includes(".") && !net.isIP(tu.hostname)) return { error: "Alamat situs tidak valid.", code: "scan.badTarget" };
+    const hnBare = tu.hostname.replace(/^\[|\]$/g, "");
+    if (!hnBare.includes(".") && !net.isIP(hnBare)) return { error: "Alamat situs tidak valid.", code: "scan.badTarget" };
     const port = tu.port ? Number(tu.port) : (tu.protocol === "https:" ? 443 : 80);
     if (port !== 80 && port !== 443) return { error: "Port khusus tidak didukung. Pakai alamat tanpa port (80/443).", code: "scan.badTarget" };
-    const resolved = await resolvePublic(tu.hostname);
+    const resolved = await resolvePublic(hnBare);
     if (!resolved) return { error: "Alamat itu menunjuk jaringan privat/internal atau tidak terdaftar, jadi tidak boleh dipindai.", code: "scan.blockedTarget" };
     tu.search = ""; tu.hash = "";
     return { target: tu.toString() };
@@ -1355,7 +1363,7 @@ const server = http.createServer(async (req, res) => {
       const user = db.users.find((x) => x.email === em);
       if (!user) { await verifyPassword(String(password || ""), DUMMY_PW_HASH); noteLoginFail(em, ip); return sendJson(401, { error: "Email atau kata sandi salah.", code: "auth.badCreds" }); }
       if (!(await verifyPassword(String(password || ""), user.passwordHash))) { noteLoginFail(em, ip); return sendJson(401, { error: "Email atau kata sandi salah.", code: "auth.badCreds" }); }
-      if (user.twofaSecret) { if (!code) return sendJson(200, { need2fa: true }); if (!totpCounterOk(user, code) && !recoveryCodeOk(user, code)) { noteLoginFail(em, ip); return sendJson(401, { error: "Kode 2FA salah.", code: "auth.2faBad" }); } saveDb(); }
+      if (user.twofaSecret) { if (!code) return sendJson(200, { need2fa: true }); if (!totpCounterOk(user, code) && !recoveryCodeOk(user, code)) { noteLoginFail(em, ip); return sendJson(401, { error: "Kode 2FA salah.", code: "auth.2faBad" }); } if (!String(user.twofaSecret).startsWith("enc:v1:")) user.twofaSecret = encSecret(user.twofaSecret); saveDb(); }
       clearLoginFails(em, ip);
       noteNewDevice(user, req);
       return sendJson(200, { token: makeSession(user.id, req), user: publicUser(user) });
@@ -1435,7 +1443,7 @@ const server = http.createServer(async (req, res) => {
       const { code } = await readBody();
       const probe = { twofaSecret: user.twofaPending, totpLastCounter: 0 };
       if (!user.twofaPending || !totpCounterOk(probe, code)) return sendJson(400, { error: "Kode tidak cocok. Periksa jam perangkat dan coba lagi.", code: "auth.2faBad" });
-      user.twofaSecret = user.twofaPending; user.totpLastCounter = probe.totpLastCounter; delete user.twofaPending;
+      user.twofaSecret = encSecret(user.twofaPending); user.totpLastCounter = probe.totpLastCounter; delete user.twofaPending;
       const rec = makeRecoveryCodes(); user.recoveryCodes = rec.hashed; saveDb();
       return sendJson(200, { ok: true, recoveryCodes: rec.plain });
     }
@@ -1541,13 +1549,13 @@ const server = http.createServer(async (req, res) => {
       if (!authorized) return sendJson(400, { error: "Centang pernyataan izin dulu: situs milikmu atau masuk ruang lingkup program resmi.", code: "scan.needConsent" });
       const vt = await validateTarget(url);
       if (vt.error) return sendJson(400, { error: vt.error, code: vt.code });
-      rateConsume("scan|" + user.id);
       const runningMine = [...scanJobs.values()].some((j) => j.userId === user.id && j.status === "berjalan");
       const runningAll = [...scanJobs.values()].filter((j) => j.status === "berjalan").length;
       if (runningMine || runningAll >= 3) return sendJson(429, { error: "Pemeriksaan lain masih berjalan. Tunggu sampai selesai.", code: "scan.busy" });
       const monthStart = new Date(); monthStart.setDate(1); monthStart.setHours(0, 0, 0, 0);
-      const used = db.scans.filter((s) => s.userId === user.id && new Date(s.scannedAt) >= monthStart).length;
+      const used = db.scans.filter((s) => s.userId === user.id && new Date(s.scannedAt) >= monthStart).length + [...scanJobs.values()].filter((j) => j.userId === user.id && j.status === "berjalan").length;
       if (planOf(user) === "gratis" && used >= 10) return sendJson(403, { error: "Batas paket Gratis bulan ini sudah tercapai (10 pemeriksaan). Naik ke Pro untuk tanpa batas." });
+      rateConsume("scan|" + user.id);
       const job = { id: uid(), userId: user.id, target: vt.target, status: "berjalan", steps: ["Koneksi HTTPS", "Pengalihan HTTP ke HTTPS", "Sertifikat TLS", "Header keamanan", "Cookie & security.txt", "Paparan & konten", "Menyusun laporan"], stepIndex: 0, stepLabel: "Menyiapkan", percent: 0, cancelled: false, resultId: null };
       scanJobs.set(job.id, job);
       runScan(job).then(() => { lastScanOkAt = nowIso(); }).catch((e) => { job.status = "gagal"; job.error = "Pemeriksaan gagal di tengah jalan. Coba lagi."; logError("/api/scan/start", e.message); });
@@ -1557,12 +1565,12 @@ const server = http.createServer(async (req, res) => {
       if (ratePeek("anon|" + clientIp(req), 5, 86400e3).limited) return sendJson(429, { error: "Batas pindai gratis tanpa akun hari ini tercapai (5x). Daftar gratis untuk melanjutkan.", code: "scan.anonRate" });
       const { url, authorized, turnstileToken } = await readBody();
       if (!authorized) return sendJson(400, { error: "Centang pernyataan izin dulu: situs milikmu atau masuk ruang lingkup program resmi.", code: "scan.needConsent" });
+      if (!(await checkTurnstile(turnstileToken, clientIp(req)))) return sendJson(400, { error: "Verifikasi anti-bot gagal. Muat ulang halaman dan coba lagi.", code: "auth.turnstile" });
       const vt = await validateTarget(url);
       if (vt.error) return sendJson(400, { error: vt.error, code: vt.code });
-      if (!(await checkTurnstile(turnstileToken, clientIp(req)))) return sendJson(400, { error: "Verifikasi anti-bot gagal. Muat ulang halaman dan coba lagi.", code: "auth.turnstile" });
-      rateConsume("anon|" + clientIp(req));
       const runningAll = [...scanJobs.values()].filter((j) => j.status === "berjalan").length;
       if (runningAll >= 3) return sendJson(429, { error: "Pemeriksaan lain masih berjalan. Tunggu sampai selesai.", code: "scan.busy" });
+      rateConsume("anon|" + clientIp(req));
       const job = { id: uid(), userId: null, target: vt.target, status: "berjalan", steps: ["Koneksi HTTPS", "Pengalihan HTTP ke HTTPS", "Sertifikat TLS", "Header keamanan", "Cookie & security.txt", "Paparan & konten", "Menyusun laporan"], stepIndex: 0, stepLabel: "Menyiapkan", percent: 0, cancelled: false, resultId: null };
       scanJobs.set(job.id, job);
       runScan(job).then(() => { lastScanOkAt = nowIso(); }).catch((e) => { job.status = "gagal"; job.error = "Pemeriksaan gagal di tengah jalan. Coba lagi."; logError("/api/scan/anon/start", e.message); });
@@ -1732,12 +1740,14 @@ const server = http.createServer(async (req, res) => {
       const runningMine = [...scanJobs.values()].some((j) => j.userId === user.id && j.status === "berjalan");
       const runningAll = [...scanJobs.values()].filter((j) => j.status === "berjalan").length;
       if (runningMine || runningAll >= 3) return sendJson(429, { error: "Pemeriksaan lain masih berjalan. Tunggu selesai.", code: "scan.busy" }, rlHeaders);
-      rateConsume("v1|" + user.id);
       const monthStart = new Date(); monthStart.setDate(1); monthStart.setHours(0, 0, 0, 0);
-      const used = db.scans.filter((x) => x.userId === user.id && new Date(x.scannedAt) >= monthStart).length;
+      const used = db.scans.filter((x) => x.userId === user.id && new Date(x.scannedAt) >= monthStart).length + [...scanJobs.values()].filter((j) => j.userId === user.id && j.status === "berjalan").length;
       if (planOf(user) === "gratis" && used >= 10) return sendJson(403, { error: "Batas paket Gratis bulan ini tercapai." });
+      rateConsume("v1|" + user.id);
       const job = { id: uid(), userId: user.id, target: vt.target, status: "berjalan", steps: ["Koneksi HTTPS", "Pengalihan HTTP ke HTTPS", "Sertifikat TLS", "Header keamanan", "Cookie & security.txt", "Paparan & konten", "Menyusun laporan"], stepIndex: 0, stepLabel: "Menyiapkan", percent: 0, cancelled: false, resultId: null };
-      try { await runScan(job); } catch (e) { logError("/api/v1/scan", e.message); return sendJson(500, { error: "Pemeriksaan gagal. Coba lagi.", code: "generic" }); }
+      scanJobs.set(job.id, job);
+      try { await runScan(job); } catch (e) { scanJobs.delete(job.id); logError("/api/v1/scan", e.message); return sendJson(500, { error: "Pemeriksaan gagal. Coba lagi.", code: "generic" }); }
+      scanJobs.delete(job.id);
       const res = db.scans.find((x) => x.id === job.resultId);
       if (!res) return sendJson(500, { error: "Pemeriksaan gagal." });
       lastScanOkAt = nowIso();
@@ -1804,8 +1814,8 @@ const server = http.createServer(async (req, res) => {
       return sendJson(200, { ok: true });
     }
     // ---------- Tim ----------
-    function teamOf(user) { return db.teams.find((t) => t.members.some((m) => m.userId === user.id)) || null; }
-    function teamPayload(team) { return { id: team.id, name: team.name, members: team.members.map((m) => { const mu = db.users.find((x) => x.id === m.userId); return { userId: m.userId, name: mu ? mu.name : m.email, email: mu ? mu.email : m.email, role: m.role, pending: !mu }; }) }; }
+    function teamOf(user) { return db.teams.find((t) => t.members.some((m) => m.userId === user.id && m.status !== "diundang")) || null; }
+    function teamPayload(team) { return { id: team.id, name: team.name, members: team.members.map((m) => { const mu = db.users.find((x) => x.id === m.userId); return { userId: m.userId, name: mu ? mu.name : m.email, email: mu ? mu.email : m.email, role: m.role, pending: !mu, status: m.status || "aktif" }; }) }; }
     if (u.pathname === "/api/team" && req.method === "GET") {
       const user = needAuth(); if (!user) return;
       const team = teamOf(user);
@@ -1832,10 +1842,26 @@ const server = http.createServer(async (req, res) => {
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) return sendJson(400, { error: "Email tidak valid." });
       if (team.members.some((m) => m.email === em)) return sendJson(409, { error: "Email itu sudah anggota tim." });
       const target = db.users.find((x) => x.email === em);
-      team.members.push({ userId: target ? target.id : "pending:" + em, email: em, role: role === "admin" ? "admin" : "anggota" });
+      team.members.push({ userId: target ? target.id : "pending:" + em, email: em, role: role === "admin" ? "admin" : "anggota", status: "diundang" });
       saveDb();
-      if (target) notify(target.id, "Kamu bergabung ke tim " + team.name, "Peranmu: " + (role === "admin" ? "admin" : "anggota") + ".", "You joined team " + team.name, "Your role: " + (role === "admin" ? "admin" : "member") + ".");
+      if (target) notify(target.id, "Kamu diundang ke tim " + team.name, "Peran yang ditawarkan: " + (role === "admin" ? "admin" : "anggota") + ". Buka halaman Tim untuk menerima atau menolak.", "You are invited to team " + team.name, "Offered role: " + (role === "admin" ? "admin" : "member") + ". Open the Team page to accept or decline.");
       return sendJson(200, { team: teamPayload(team) });
+    }
+    if (u.pathname === "/api/team/invites" && req.method === "GET") {
+      const user = needAuth(); if (!user) return;
+      const invites = db.teams.filter((t) => t.members.some((m) => m.userId === user.id && m.status === "diundang")).map((t) => ({ teamId: t.id, name: t.name, role: t.members.find((m) => m.userId === user.id).role }));
+      return sendJson(200, { invites });
+    }
+    if (u.pathname === "/api/team/respond" && req.method === "POST") {
+      const user = needAuth(); if (!user) return;
+      const { teamId, accept } = await readBody();
+      const team = db.teams.find((t) => t.id === teamId);
+      const m = team && team.members.find((x) => x.userId === user.id && x.status === "diundang");
+      if (!m) return sendJson(404, { error: "Undangan tidak ditemukan." });
+      if (accept) { if (teamOf(user)) return sendJson(409, { error: "Kamu sudah tergabung di tim lain. Keluar dulu dari tim itu." }); m.status = "aktif"; }
+      else team.members = team.members.filter((x) => x !== m);
+      saveDb();
+      return sendJson(200, { ok: true });
     }
     if (u.pathname === "/api/team/remove" && req.method === "POST") {
       const user = needAuth(); if (!user) return;
@@ -1855,7 +1881,7 @@ const server = http.createServer(async (req, res) => {
       const user = needAuth(); if (!user) return;
       const team = teamOf(user);
       if (!team) return sendJson(200, { scans: [] });
-      const ids = new Set(team.members.map((m) => m.userId));
+      const ids = new Set(team.members.filter((m) => m.status !== "diundang").map((m) => m.userId));
       const scans = db.scans.filter((x) => ids.has(x.userId)).slice(0, 50).map(({ id, target, host, score, grade, scannedAt, userId }) => ({ id, target, host, score, grade, scannedAt, by: (db.users.find((x) => x.id === userId) || {}).name || "" }));
       return sendJson(200, { scans });
     }
@@ -1872,10 +1898,8 @@ const server = http.createServer(async (req, res) => {
       const user = needAuth(); if (!user) return;
       if (!isOwner(user)) return sendJson(403, { error: "Hanya pemilik platform.", code: "auth.forbidden" });
       try {
-        const dir = path.join(DATA_DIR, "backups");
-        const files = fs.readdirSync(dir).filter(x => x.startsWith("db-")).sort();
-        const file = files.length ? path.join(dir, files[files.length - 1]) : DB_FILE;
-        const data = fs.readFileSync(file, "utf8");
+        saveDb();
+        const data = fs.readFileSync(DB_FILE, "utf8");
         res.writeHead(200, { "Content-Type": "application/json", "Content-Disposition": "attachment; filename=siap-aman-cadangan.json" });
         return res.end(data);
       } catch { return sendJson(404, { error: "Cadangan belum tersedia.", code: "generic" }); }
@@ -1923,7 +1947,7 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { "Content-Type": MIME[path.extname(filePath)] || "application/octet-stream", "Cache-Control": /\.(html|js|css)$/.test(filePath) ? "no-cache" : "public, max-age=86400" });
       res.end(data);
     });
-  } catch (e) { logError(u.pathname, e.message); sendJson(500, { error: "Terjadi kesalahan di server. Coba lagi nanti.", code: "generic" }); }
+  } catch (e) { if (e && e.tooLarge) return; logError(u.pathname, e.message); sendJson(500, { error: "Terjadi kesalahan di server. Coba lagi nanti.", code: "generic" }); }
 });
 
 let lastScanOkAt = null;
@@ -1935,6 +1959,8 @@ async function runScheduledScans() {
   const now = Date.now();
   for (const sch of db.schedules.filter((x) => x.active && new Date(x.nextRun).getTime() <= now)) {
     try {
+      const schUser = db.users.find((x) => x.id === sch.userId);
+      if (schUser && planOf(schUser) === "gratis") { const ms = new Date(); ms.setDate(1); ms.setHours(0, 0, 0, 0); const usedSch = db.scans.filter((x) => x.userId === sch.userId && new Date(x.scannedAt) >= ms).length; if (usedSch >= 10) { const stepMsQ = sch.freq === "harian" ? 86400e3 : sch.freq === "bulanan" ? 30 * 86400e3 : 7 * 86400e3; sch.nextRun = new Date(now + stepMsQ).toISOString(); sch.lastStatus = "kuota"; saveDb(); notify(sch.userId, "Pemeriksaan terjadwal dilewati: kuota Gratis bulan ini habis", "Jadwal " + sch.target + " dilewati karena batas 10 pemeriksaan paket Gratis bulan ini tercapai. Naik ke Pro untuk tanpa batas.", "Scheduled scan skipped: free monthly quota reached", "The schedule for " + sch.target + " was skipped because the free plan limit of 10 scans this month was reached."); continue; } }
       const job = { id: uid(), userId: sch.userId, target: sch.target, status: "berjalan", percent: 0, stepIndex: 0, stepLabel: "Menyiapkan", steps: ["Koneksi HTTPS", "Pengalihan HTTP ke HTTPS", "Sertifikat TLS", "Header keamanan", "Cookie & security.txt", "Paparan & konten", "Menyusun laporan"], cancelled: false };
       await runScan(job);
       const res = db.scans.find((x) => x.id === job.resultId);
