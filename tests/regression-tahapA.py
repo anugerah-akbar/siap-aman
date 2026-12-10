@@ -111,3 +111,9 @@ _srv = pathlib.Path(__file__).resolve().parent.parent.joinpath("server.js").read
 ck("R2: tanggal sertifikat lokal", "fmtTgl" in _srv)
 ck("R2: badge rapat", "text-anchor=\"middle\"" in _srv)
 print(f"\nPUTARAN 2 STATIS: {ok} lulus kumulatif, {fail} gagal")
+
+# --- Pemeriksaan tetap putaran mata 3 (2026-12-11) ---
+ck("R3: pil nav aktif putih", ".nav a.on,.nav a.on:visited{color:#fff!important" in _idx)
+ck("R3: Turnstile render ulang aman", "turnstile.remove(tsWidgetId)" in _app and "box.isConnected" in _app)
+ck("R3: gulir ke atas saat pindah", "window.scrollTo(0,0)" in _app)
+print(f"\nPUTARAN 3 STATIS: {ok} lulus kumulatif, {fail} gagal")
