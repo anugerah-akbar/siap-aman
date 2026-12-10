@@ -14,7 +14,7 @@ const crypto = require("crypto");
 const { URL } = require("url");
 
 const PORT = process.env.PORT || 3000;
-const APP_VERSION = "1.12.6";
+const APP_VERSION = "1.13.0";
 const APP_URL = process.env.APP_URL || ("http://localhost:" + PORT);
 const PUBLIC_DIR = path.join(__dirname, "public");
 const DATA_DIR = process.env.DATA_DIR || __dirname;
@@ -50,6 +50,7 @@ const nowIso = () => new Date().toISOString();
 
 // ---------- Keamanan akun ----------
 const scryptAsync = (pw, salt, len) => new Promise((resolve, reject) => crypto.scrypt(pw, salt, len, (e, k) => e ? reject(e) : resolve(k)));
+const DUMMY_PW_HASH = "00000000000000000000000000000000:" + "0".repeat(128);
 async function hashPassword(pw) {
   const salt = crypto.randomBytes(16).toString("hex");
   const hash = (await scryptAsync(pw, salt, 64)).toString("hex");
@@ -85,7 +86,8 @@ async function passwordBreached(pw) {
 }
 const sha256 = (s) => crypto.createHash("sha256").update(s).digest("hex");
 function clientIp(req){
-  const xff = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim().replace(/^::ffff:/, "");
+  const xffParts = String(req.headers["x-forwarded-for"] || "").split(",").map((x) => x.trim()).filter(Boolean);
+  const xff = (xffParts[xffParts.length - 1] || "").replace(/^::ffff:/, "");
   if (/^(\d{1,3}\.){3}\d{1,3}$/.test(xff) || /^[0-9a-fA-F:]+$/.test(xff)) return xff;
   return String(req.socket.remoteAddress || "").replace(/^::ffff:/, "");
 }
@@ -145,7 +147,9 @@ const loginAttempts = new Map(); // "email|ip" -> {count, until}
 function loginKey(email, ip) { return email + "|" + (ip || ""); }
 function loginBlocked(email, ip) {
   const a = loginAttempts.get(loginKey(email, ip));
-  return !!(a && a.until > Date.now());
+  if (a && a.until > Date.now()) return true;
+  const g = loginAttempts.get("email|" + email);
+  return !!(g && g.until > Date.now());
 }
 function noteLoginFail(email, ip) {
   const k = loginKey(email, ip);
@@ -153,8 +157,13 @@ function noteLoginFail(email, ip) {
   a.count += 1;
   if (a.count >= 5) { a.until = Date.now() + 15 * 60 * 1000; a.count = 0; }
   loginAttempts.set(k, a);
+  const gk = "email|" + email;
+  const g = loginAttempts.get(gk) || { count: 0, until: 0 };
+  g.count += 1;
+  if (g.count >= 10) { g.until = Date.now() + 15 * 60 * 1000; g.count = 0; }
+  loginAttempts.set(gk, g);
 }
-function clearLoginFails(email, ip) { loginAttempts.delete(loginKey(email, ip)); }
+function clearLoginFails(email, ip) { loginAttempts.delete(loginKey(email, ip)); loginAttempts.delete("email|" + email); }
 // Pembatas laju sederhana per kunci (IP/akun): jendela geser menit.
 const rateBuckets = new Map();
 function rateLimited(key, max, windowMs) {
@@ -163,6 +172,16 @@ function rateLimited(key, max, windowMs) {
   if (arr.length >= max) { rateBuckets.set(key, arr); return true; }
   arr.push(now); rateBuckets.set(key, arr);
   return false;
+}
+function ratePeek(key, max, windowMs) {
+  const now = Date.now();
+  const arr = (rateBuckets.get(key) || []).filter(t => now - t < windowMs);
+  rateBuckets.set(key, arr);
+  return { limited: arr.length >= max, remaining: Math.max(0, max - arr.length), resetInSec: arr.length ? Math.max(0, Math.ceil((windowMs - (now - arr[0])) / 1000)) : 0 };
+}
+function rateConsume(key) {
+  const arr = rateBuckets.get(key) || [];
+  arr.push(Date.now()); rateBuckets.set(key, arr);
 }
 setInterval(() => {
   const now = Date.now();
@@ -496,11 +515,21 @@ async function sendWebhook(user, payload) {
   try {
     const g = await guardUrl(user.webhookUrl);
     if (g.error) return false;
-    const ctrl = new AbortController();
-    const t = setTimeout(() => ctrl.abort(), 6000);
-    const res = await fetch(user.webhookUrl, { method: "POST", headers: { "Content-Type": "application/json", "User-Agent": "SIAP-Aman-Webhook/1.0" }, body: JSON.stringify(payload), signal: ctrl.signal, redirect: "manual" });
-    clearTimeout(t);
-    return res.status >= 200 && res.status < 300;
+    const u = new URL(user.webhookUrl);
+    const body = JSON.stringify(payload);
+    const lib = u.protocol === "https:" ? https : http;
+    const status = await new Promise((resolve) => {
+      const r = lib.request({
+        hostname: u.hostname, port: u.port ? Number(u.port) : (u.protocol === "https:" ? 443 : 80),
+        path: u.pathname + u.search, method: "POST", servername: u.hostname,
+        lookup: pinnedLookup(g.ip), timeout: 6000,
+        headers: { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body), "User-Agent": "SIAP-Aman-Webhook/1.0" }
+      }, (res) => { res.resume(); res.on("end", () => resolve(res.statusCode || 0)); });
+      r.on("timeout", () => { r.destroy(); resolve(0); });
+      r.on("error", () => resolve(0));
+      r.end(body);
+    });
+    return status >= 200 && status < 300;
   } catch { return false; }
 }
 function badgeSvg(score, grade) {
@@ -1268,8 +1297,8 @@ const server = http.createServer(async (req, res) => {
   res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
   res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
   const u = new URL(req.url, "http://localhost");
-  const sendJson = (code, obj) => { res.writeHead(code, { "Content-Type": "application/json" }); res.end(JSON.stringify(obj)); };
-  const readBody = () => new Promise((resolve) => { let b = ""; let size = 0; let over = false; req.on("data", (c) => { size += c.length; if (size > 65536) { over = true; req.destroy(); resolve({ __tooLarge: true }); } else b += c; }); req.on("end", () => { if (over) return; try { resolve(JSON.parse(b || "{}")); } catch { resolve({}); } }); req.on("error", () => resolve({})); });
+  const sendJson = (code, obj, extraHeaders) => { if (res.headersSent || res.writableEnded) return; res.writeHead(code, Object.assign({ "Content-Type": "application/json" }, extraHeaders || {})); res.end(JSON.stringify(obj)); };
+  const readBody = () => new Promise((resolve) => { let b = ""; let size = 0; let over = false; req.on("data", (c) => { size += c.length; if (size > 65536) { if (!over) { over = true; try { res.writeHead(413, { "Content-Type": "application/json; charset=utf-8" }); res.end(JSON.stringify({ error: "Isi permintaan terlalu besar.", code: "generic" })); } catch {} resolve({ __tooLarge: true }); } } else b += c; }); req.on("end", () => { if (over) return; try { resolve(JSON.parse(b || "{}")); } catch { resolve({}); } }); req.on("error", () => resolve({})); });
   const me = () => userFromReq(req);
   const needAuth = () => { const user = me(); if (!user) sendJson(401, { error: "Silakan masuk dulu.", code: "auth.needLogin" }); return user; };
   const needVerified = (user) => { if (user.emailVerified === false && !isOwner(user)) { sendJson(403, { error: "Konfirmasi email dulu sebelum memakai fitur ini. Tautan konfirmasi ada di emailmu atau minta lagi dari halaman Akun Saya.", code: "auth.needVerify" }); return false; } return true; };
@@ -1294,6 +1323,7 @@ const server = http.createServer(async (req, res) => {
     if (u.pathname === "/api/auth/register" && req.method === "POST") {
       if (rateLimited("register|" + clientIp(req), 5, 3600e3)) return sendJson(429, { error: "Terlalu banyak pendaftaran dari jaringan ini. Coba lagi nanti.", code: "auth.rate" });
       const { name, email, password, turnstileToken } = await readBody();
+      if (String(name || "").trim().length > 100) return sendJson(400, { error: "Nama maksimal 100 karakter.", code: "auth.badEmail" });
       if (!(await checkTurnstile(turnstileToken, clientIp(req)))) return sendJson(400, { error: "Verifikasi anti-bot gagal. Muat ulang halaman dan coba lagi.", code: "auth.turnstile" });
       const em = String(email || "").trim().toLowerCase();
       if (!name || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) return sendJson(400, { error: "Nama dan email yang valid wajib diisi.", code: "auth.badEmail" });
@@ -1317,7 +1347,8 @@ const server = http.createServer(async (req, res) => {
       const em = String(email || "").trim().toLowerCase();
       if (loginBlocked(em, ip)) return sendJson(429, { error: "Terlalu banyak percobaan masuk. Coba lagi 15 menit lagi.", code: "auth.locked" });
       const user = db.users.find((x) => x.email === em);
-      if (!user || !(await verifyPassword(String(password || ""), user.passwordHash))) { noteLoginFail(em, ip); return sendJson(401, { error: "Email atau kata sandi salah.", code: "auth.badCreds" }); }
+      if (!user) { await verifyPassword(String(password || ""), DUMMY_PW_HASH); noteLoginFail(em, ip); return sendJson(401, { error: "Email atau kata sandi salah.", code: "auth.badCreds" }); }
+      if (!(await verifyPassword(String(password || ""), user.passwordHash))) { noteLoginFail(em, ip); return sendJson(401, { error: "Email atau kata sandi salah.", code: "auth.badCreds" }); }
       if (user.twofaSecret) { if (!code) return sendJson(200, { need2fa: true }); if (!totpCounterOk(user, code) && !recoveryCodeOk(user, code)) { noteLoginFail(em, ip); return sendJson(401, { error: "Kode 2FA salah.", code: "auth.2faBad" }); } saveDb(); }
       clearLoginFails(em, ip);
       noteNewDevice(user, req);
@@ -1378,6 +1409,7 @@ const server = http.createServer(async (req, res) => {
     if (u.pathname === "/api/auth/profile" && req.method === "POST") {
       const user = needAuth(); if (!user) return;
       const { name } = await readBody();
+      if (name !== undefined && String(name).trim().length > 100) return sendJson(400, { error: "Nama maksimal 100 karakter.", code: "auth.badEmail" });
       if (name) user.name = String(name).trim();
       saveDb();
       return sendJson(200, { user: publicUser(user) });
@@ -1410,6 +1442,13 @@ const server = http.createServer(async (req, res) => {
     }
     if (u.pathname === "/api/auth/delete-account" && req.method === "POST") {
       const user = needAuth(); if (!user) return;
+      const { password, code } = await readBody();
+      if (!user.passwordHash || !(await verifyPassword(String(password || ""), user.passwordHash))) return sendJson(401, { error: "Kata sandi salah. Penghapusan akun dibatalkan.", code: "auth.badCreds" });
+      if (user.twofaSecret) {
+        const c = String(code || "").trim();
+        if (!totpCounterOk(user, c) && !recoveryCodeOk(user, c)) return sendJson(401, { error: "Kode 2FA salah. Penghapusan akun dibatalkan.", code: "auth.2faBad" });
+        saveDb();
+      }
       db.users = db.users.filter((x) => x.id !== user.id);
       db.sessions = db.sessions.filter((s) => s.userId !== user.id);
       db.scans = db.scans.filter((s) => s.userId !== user.id);
@@ -1474,7 +1513,9 @@ const server = http.createServer(async (req, res) => {
     const sessMatch = u.pathname.match(/^\/api\/auth\/sessions\/([a-z0-9]+)$/);
     if (sessMatch && req.method === "DELETE") {
       const user = needAuth(); if (!user) return;
+      const before = db.sessions.length;
       db.sessions = db.sessions.filter((s) => !(s.id === sessMatch[1] && s.userId === user.id));
+      if (db.sessions.length === before) return sendJson(404, { error: "Sesi tidak ditemukan." });
       saveDb();
       return sendJson(200, { ok: true });
     }
@@ -1489,11 +1530,12 @@ const server = http.createServer(async (req, res) => {
     if (u.pathname === "/api/scan/start" && req.method === "POST") {
       const user = needAuth(); if (!user) return;
       if (!needVerified(user)) return;
-      if (rateLimited("scan|" + user.id, 20, 3600e3)) return sendJson(429, { error: "Terlalu banyak pemeriksaan dalam sejam. Istirahat dulu sebentar.", code: "scan.rate" });
+      if (ratePeek("scan|" + user.id, 20, 3600e3).limited) return sendJson(429, { error: "Terlalu banyak pemeriksaan dalam sejam. Istirahat dulu sebentar.", code: "scan.rate" });
       const { url, authorized } = await readBody();
       if (!authorized) return sendJson(400, { error: "Centang pernyataan izin dulu: situs milikmu atau masuk ruang lingkup program resmi.", code: "scan.needConsent" });
       const vt = await validateTarget(url);
       if (vt.error) return sendJson(400, { error: vt.error, code: vt.code });
+      rateConsume("scan|" + user.id);
       const runningMine = [...scanJobs.values()].some((j) => j.userId === user.id && j.status === "berjalan");
       const runningAll = [...scanJobs.values()].filter((j) => j.status === "berjalan").length;
       if (runningMine || runningAll >= 3) return sendJson(429, { error: "Pemeriksaan lain masih berjalan. Tunggu sampai selesai.", code: "scan.busy" });
@@ -1506,12 +1548,13 @@ const server = http.createServer(async (req, res) => {
       return sendJson(202, { jobId: job.id });
     }
     if (u.pathname === "/api/scan/anon/start" && req.method === "POST") {
-      if (rateLimited("anon|" + clientIp(req), 5, 86400e3)) return sendJson(429, { error: "Batas pindai gratis tanpa akun hari ini tercapai (5x). Daftar gratis untuk melanjutkan.", code: "scan.anonRate" });
+      if (ratePeek("anon|" + clientIp(req), 5, 86400e3).limited) return sendJson(429, { error: "Batas pindai gratis tanpa akun hari ini tercapai (5x). Daftar gratis untuk melanjutkan.", code: "scan.anonRate" });
       const { url, authorized, turnstileToken } = await readBody();
       if (!authorized) return sendJson(400, { error: "Centang pernyataan izin dulu: situs milikmu atau masuk ruang lingkup program resmi.", code: "scan.needConsent" });
-      if (!(await checkTurnstile(turnstileToken, clientIp(req)))) return sendJson(400, { error: "Verifikasi anti-bot gagal. Muat ulang halaman dan coba lagi.", code: "auth.turnstile" });
       const vt = await validateTarget(url);
       if (vt.error) return sendJson(400, { error: vt.error, code: vt.code });
+      if (!(await checkTurnstile(turnstileToken, clientIp(req)))) return sendJson(400, { error: "Verifikasi anti-bot gagal. Muat ulang halaman dan coba lagi.", code: "auth.turnstile" });
+      rateConsume("anon|" + clientIp(req));
       const runningAll = [...scanJobs.values()].filter((j) => j.status === "berjalan").length;
       if (runningAll >= 3) return sendJson(429, { error: "Pemeriksaan lain masih berjalan. Tunggu sampai selesai.", code: "scan.busy" });
       const job = { id: uid(), userId: null, target: vt.target, status: "berjalan", steps: ["Koneksi HTTPS", "Pengalihan HTTP ke HTTPS", "Sertifikat TLS", "Header keamanan", "Cookie & security.txt", "Paparan & konten", "Menyusun laporan"], stepIndex: 0, stepLabel: "Menyiapkan", percent: 0, cancelled: false, resultId: null };
@@ -1597,7 +1640,10 @@ const server = http.createServer(async (req, res) => {
     }
     if (scanMatch && req.method === "DELETE") {
       const user = needAuth(); if (!user) return;
-      db.scans = db.scans.filter((s) => !(s.id === scanMatch[1] && s.userId === user.id)); saveDb();
+      const before = db.scans.length;
+      db.scans = db.scans.filter((s) => !(s.id === scanMatch[1] && s.userId === user.id));
+      if (db.scans.length === before) return sendJson(404, { error: "Pemeriksaan tidak ditemukan." });
+      saveDb();
       return sendJson(200, { ok: true });
     }
     if (u.pathname === "/api/dashboard" && req.method === "GET") {
@@ -1671,10 +1717,16 @@ const server = http.createServer(async (req, res) => {
       const user = db.users.find((x) => x.apiKeyHash && x.apiKeyHash === sha256(String(key)));
       if (!user) return sendJson(401, { error: "Kunci API tidak valid. Kirim header X-API-Key." });
       if (user.emailVerified === false && !isOwner(user)) return sendJson(403, { error: "Konfirmasi email dulu sebelum memakai API.", code: "auth.needVerify" });
-      if (rateLimited("v1|" + user.id, 60, 3600e3)) return sendJson(429, { error: "Batas API sejam tercapai.", code: "scan.rate" });
+      const rl = ratePeek("v1|" + user.id, 60, 3600e3);
+      const rlHeaders = { "X-RateLimit-Limit": "60", "X-RateLimit-Remaining": String(rl.remaining), "X-RateLimit-Reset": String(rl.resetInSec) };
+      if (rl.limited) return sendJson(429, { error: "Batas API sejam tercapai.", code: "scan.rate" }, rlHeaders);
       const { url } = await readBody();
       const vt = await validateTarget(url);
-      if (vt.error) return sendJson(400, { error: vt.error, code: vt.code });
+      if (vt.error) return sendJson(400, { error: vt.error, code: vt.code }, rlHeaders);
+      const runningMine = [...scanJobs.values()].some((j) => j.userId === user.id && j.status === "berjalan");
+      const runningAll = [...scanJobs.values()].filter((j) => j.status === "berjalan").length;
+      if (runningMine || runningAll >= 3) return sendJson(429, { error: "Pemeriksaan lain masih berjalan. Tunggu selesai.", code: "scan.busy" }, rlHeaders);
+      rateConsume("v1|" + user.id);
       const monthStart = new Date(); monthStart.setDate(1); monthStart.setHours(0, 0, 0, 0);
       const used = db.scans.filter((x) => x.userId === user.id && new Date(x.scannedAt) >= monthStart).length;
       if (planOf(user) === "gratis" && used >= 10) return sendJson(403, { error: "Batas paket Gratis bulan ini tercapai." });
@@ -1683,7 +1735,7 @@ const server = http.createServer(async (req, res) => {
       const res = db.scans.find((x) => x.id === job.resultId);
       if (!res) return sendJson(500, { error: "Pemeriksaan gagal." });
       lastScanOkAt = nowIso();
-      return sendJson(200, { id: res.id, target: res.target, score: res.score, grade: res.grade, scannedAt: res.scannedAt, findings: res.findings, changes: res.changes });
+      return sendJson(200, { id: res.id, target: res.target, score: res.score, grade: res.grade, scannedAt: res.scannedAt, findings: res.findings, changes: res.changes }, { "X-RateLimit-Limit": "60", "X-RateLimit-Remaining": String(Math.max(0, rl.remaining - 1)), "X-RateLimit-Reset": String(rl.resetInSec) });
     }
     // ---------- Jadwal pemeriksaan ----------
     if (u.pathname === "/api/schedules" && req.method === "GET") {
@@ -1707,15 +1759,32 @@ const server = http.createServer(async (req, res) => {
     const schMatch = u.pathname.match(/^\/api\/schedules\/([a-z0-9]+)$/);
     if (schMatch && req.method === "DELETE") {
       const user = needAuth(); if (!user) return;
-      db.schedules = db.schedules.filter((x) => !(x.id === schMatch[1] && x.userId === user.id)); saveDb();
+      const before = db.schedules.length;
+      db.schedules = db.schedules.filter((x) => !(x.id === schMatch[1] && x.userId === user.id));
+      if (db.schedules.length === before) return sendJson(404, { error: "Jadwal tidak ditemukan." });
+      saveDb();
       return sendJson(200, { ok: true });
     }
     if (schMatch && req.method === "POST") {
       const user = needAuth(); if (!user) return;
       const sch = db.schedules.find((x) => x.id === schMatch[1] && x.userId === user.id);
       if (!sch) return sendJson(404, { error: "Jadwal tidak ditemukan." });
-      const { active } = await readBody();
-      sch.active = !!active; saveDb();
+      const body = await readBody();
+      if (body.active !== undefined) sch.active = !!body.active;
+      if (body.target !== undefined || body.freq !== undefined) {
+        if (body.target !== undefined) {
+          const vt2 = await validateTarget(body.target);
+          if (vt2.error) return sendJson(400, { error: vt2.error, code: vt2.code });
+          sch.target = vt2.target;
+        }
+        if (body.freq !== undefined) {
+          if (!["harian", "mingguan", "bulanan"].includes(body.freq)) return sendJson(400, { error: "Frekuensi tidak valid." });
+          sch.freq = body.freq;
+        }
+        const stepMs2 = sch.freq === "harian" ? 86400e3 : sch.freq === "bulanan" ? 30 * 86400e3 : 7 * 86400e3;
+        sch.nextRun = new Date(Date.now() + stepMs2).toISOString();
+      }
+      saveDb();
       return sendJson(200, { schedule: sch });
     }
     // ---------- Notifikasi ----------
@@ -1772,6 +1841,7 @@ const server = http.createServer(async (req, res) => {
       if (!target) return sendJson(404, { error: "Anggota tidak ditemukan." });
       const selfLeave = target.userId === user.id && me.role !== "pemilik";
       if (!selfLeave && (!me || me.role === "anggota" || target.role === "pemilik")) return sendJson(403, { error: "Tidak diizinkan." });
+      if (!selfLeave && target.role === "admin" && me.role !== "pemilik") return sendJson(403, { error: "Hanya pemilik yang bisa mengeluarkan admin." });
       team.members = team.members.filter((m) => m !== target); saveDb();
       return sendJson(200, { team: teamPayload(team) });
     }
