@@ -89,3 +89,10 @@ ck("C: Belajar satu lencana", "badge purple" not in _app and "progbar" in _app)
 ck("C: nominal Kisah sejajar", "storyhead" in _app and "class=\"amt\"" in _app)
 ck("C: kerangka muat", _app.count('class="skel"') >= 8 and 'L("Memuat…' not in _app)
 print(f"\nTAHAP C STATIS: {ok} lulus kumulatif, {fail} gagal")
+
+# --- Pemeriksaan tetap Tahap D (statis, 2026-12-11) ---
+_sw = pathlib.Path(__file__).resolve().parent.parent.joinpath("public/sw.js")
+ck("D: service worker ada & berstrategi", _sw.exists() and "skipWaiting" in _sw.read_text(encoding="utf-8") and "/api/" in _sw.read_text(encoding="utf-8"))
+ck("D: registrasi SW + tombol pasang", "serviceWorker" in _app and "beforeinstallprompt" in _app and "installBtn" in _app)
+ck("D: apple-touch-icon", "apple-touch-icon" in _idx)
+print(f"\nTAHAP D STATIS: {ok} lulus kumulatif, {fail} gagal")
