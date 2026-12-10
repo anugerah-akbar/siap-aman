@@ -6,7 +6,7 @@ document.addEventListener("keydown",(e)=>{ const m=document.getElementById("logo
 document.addEventListener("click",(e)=>{ const nav=e.target.closest("[data-nav]"); if(nav){ location.hash=nav.dataset.nav; return; } const lo=e.target.closest("[data-open-logout]"); if(lo){ openLogout(); return; } if(e.target.id==="logoutModal"){ closeLogout(); return; } const tip=e.target.closest("[data-tip]"); if(tip){ const el=document.getElementById(tip.dataset.tip); if(el) el.textContent=tip.dataset.tiptext||""; } });
 const app=$("app");
 let token=localStorage.getItem("siap_token")||"";
-let APPVER=(document.querySelector('meta[name="app-version"]')||{}).content||"1.17.9";
+let APPVER=(document.querySelector('meta[name="app-version"]')||{}).content||"1.17.10";
 let CFG={};
 fetch("/api/config").then(r=>r.json()).then(c=>{ CFG=c||{}; if(c&&c.version){ APPVER=c.version; renderChrome(); } }).catch(()=>{});
 let me=null;
