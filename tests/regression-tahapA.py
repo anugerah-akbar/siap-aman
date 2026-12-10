@@ -136,3 +136,5 @@ print(f"\nSAPUAN FINAL STATIS: {ok} lulus kumulatif, {fail} gagal")
 # --- Pemeriksaan tetap tanggal sertifikat (2026-12-11) ---
 ck("F2: tanggal sertifikat lokal semua tampilan", "locTgl(r.cert.validTo)" in _app and "function fDetail(f){ return locDates" in _app)
 print(f"\nF2 STATIS: {ok} lulus kumulatif, {fail} gagal")
+ck("F3: tanggal sertifikat UTC konsisten", 'timeZone:"UTC"' in _app and 'language:LANG==="en"?"en":"id"' in _app)
+print(f"\nF3 STATIS: {ok} lulus kumulatif, {fail} gagal")
