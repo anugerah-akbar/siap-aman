@@ -14,7 +14,7 @@ const crypto = require("crypto");
 const { URL } = require("url");
 
 const PORT = process.env.PORT || 3000;
-const APP_VERSION = "1.16.1";
+const APP_VERSION = "1.17.0";
 const APP_URL = process.env.APP_URL || ("http://localhost:" + PORT);
 const PUBLIC_DIR = path.join(__dirname, "public");
 const DATA_DIR = process.env.DATA_DIR || __dirname;
@@ -535,7 +535,8 @@ async function sendWebhook(user, payload) {
 function badgeSvg(score, grade) {
   const colors = { A: "#0d7a34", B: "#2e9e4f", C: "#b4780a", D: "#d35400", E: "#b3261e" };
   const c = colors[grade] || "#666";
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="190" height="28" role="img" aria-label="SIAP Aman: ${score}/100 (${grade})"><rect width="190" height="28" rx="6" fill="#1c221f"/><rect x="118" width="72" height="28" rx="6" fill="${c}"/><rect x="118" width="10" height="28" fill="${c}"/><text x="10" y="19" font-family="Verdana,sans-serif" font-size="12" fill="#f0f5f2">SIAP Aman</text><text x="128" y="19" font-family="Verdana,sans-serif" font-size="12" font-weight="bold" fill="#ffffff">${score} · ${grade}</text></svg>`;
+  const right = (score + " · " + grade); const rw = Math.max(52, right.length * 8 + 16); const lw = 86; const W = lw + rw;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="28" role="img" aria-label="SIAP Aman: ${score}/100 (${grade})"><rect width="${W}" height="28" rx="6" fill="#1c221f"/><rect x="${lw}" width="${rw}" height="28" rx="6" fill="${c}"/><rect x="${lw}" width="10" height="28" fill="${c}"/><text x="${lw/2}" y="19" text-anchor="middle" font-family="Verdana,sans-serif" font-size="12" fill="#f0f5f2">SIAP Aman</text><text x="${lw + rw/2}" y="19" text-anchor="middle" font-family="Verdana,sans-serif" font-size="12" font-weight="bold" fill="#ffffff">${right}</text></svg>`;
 }
 async function runScan(job) {
   const setStep = (i, label) => { job.stepIndex = i; job.stepLabel = label; job.percent = Math.round((i / job.steps.length) * 100); };
@@ -572,8 +573,9 @@ async function runScan(job) {
   const cert = await certInfo(host);
   const tlsDeep = await tlsDeepInfo(host);
   if (cancelled()) return;
-  const certEv = cert ? ("Penerbit: " + cert.issuer + "\nBerlaku: " + cert.validFrom + " s.d. " + cert.validTo) : "Koneksi TLS ke " + host + ":443 gagal dibaca.";
-  const certEvEn = cert ? ("Issuer: " + cert.issuer + "\nValid: " + cert.validFrom + " to " + cert.validTo) : "TLS connection to " + host + ":443 could not be read.";
+  const fmtTgl = (v, en) => { const d = new Date(v); if (isNaN(d)) return v; try { return d.toLocaleDateString(en ? "en-US" : "id-ID", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }); } catch { return v; } };
+  const certEv = cert ? ("Penerbit: " + cert.issuer + "\nBerlaku: " + fmtTgl(cert.validFrom) + " s.d. " + fmtTgl(cert.validTo)) : "Koneksi TLS ke " + host + ":443 gagal dibaca.";
+  const certEvEn = cert ? ("Issuer: " + cert.issuer + "\nValid: " + fmtTgl(cert.validFrom, 1) + " to " + fmtTgl(cert.validTo, 1)) : "TLS connection to " + host + ":443 could not be read.";
   if (cert && cert.daysLeft < 0) findings.push(finding("tls", "Sertifikat TLS Kedaluwarsa", "gagal", "tinggi", "Sertifikat dari " + cert.issuer + " sudah kedaluwarsa " + Math.abs(cert.daysLeft) + " hari lalu.", "Browser menampilkan peringatan keamanan dan pengunjung tidak bisa percaya koneksi ini.", "Perpanjang sertifikat sekarang dan aktifkan perpanjangan otomatis.", certEv, { title: "TLS Certificate Expired", detail: "The certificate from " + cert.issuer + " expired " + Math.abs(cert.daysLeft) + " days ago.", impact: "Browsers show security warnings and visitors cannot trust this connection.", fix: "Renew the certificate now and enable automatic renewal.", evidence: certEvEn }));
   else if (cert && cert.chainValid === false) findings.push(finding("tls", "Sertifikat TLS Tidak Tepercaya", "gagal", "tinggi", cert.selfSigned ? "Sertifikat ditandatangani sendiri (self-signed), bukan oleh otoritas tepercaya." : "Rantai kepercayaan sertifikat tidak valid menurut pemeriksaan langsung.", "Browser menolak koneksi atau menampilkan peringatan; enkripsi tidak bisa dipercaya.", "Pasang sertifikat dari otoritas tepercaya (mis. Let's Encrypt) dengan rantai lengkap.", certEv, { title: "Untrusted TLS Certificate", detail: cert.selfSigned ? "The certificate is self-signed, not issued by a trusted authority." : "The certificate chain failed direct validation.", impact: "Browsers reject the connection or show warnings; encryption cannot be trusted.", fix: "Install a certificate from a trusted authority (e.g. Let's Encrypt) with a complete chain.", evidence: certEvEn }));
   else if (cert && cert.hostValid === false) findings.push(finding("tls", "Sertifikat TLS Salah Domain", "gagal", "tinggi", "Sertifikat yang disajikan tidak cocok untuk domain " + host + ".", "Browser menampilkan peringatan nama tidak cocok; pengunjung bisa mengira situs palsu.", "Terbitkan sertifikat yang mencakup nama domain ini persis.", certEv, { title: "TLS Certificate Name Mismatch", detail: "The served certificate does not match the domain " + host + ".", impact: "Browsers show name-mismatch warnings; visitors may think the site is fake.", fix: "Issue a certificate covering this exact hostname.", evidence: certEvEn }));
