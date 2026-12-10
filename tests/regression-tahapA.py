@@ -100,3 +100,14 @@ _swtxt = _sw.read_text(encoding="utf-8") if _sw.exists() else ""
 ck("D2: nama logo putih benar di SW", "logo-wordmark-putih.webp" in _swtxt and "logo-wordmark-white" not in _swtxt)
 ck("D2: simpan cangkang per-berkas", "c.add(u).catch" in _swtxt)
 print(f"\nTAHAP D2 STATIS: {ok} lulus kumulatif, {fail} gagal")
+
+# --- Pemeriksaan tetap putaran cek ulang 2 (2026-12-11) ---
+ck("R2: saringan terbaca tema terang", "var(--chip" not in _idx and ".filtrow button{" in _idx)
+ck("R2: saringan Info", 'data-filt="info"' in _app)
+ck("R2: label kekuatan kata sandi", "Kekuatan kata sandi" in _app)
+ck("R2: footer menempel bawah", "margin-top:auto" in _idx)
+ck("R2: pil nav aktif jelas", ".nav a.on{color:#fff;background:#0d7a34}" in _idx)
+_srv = pathlib.Path(__file__).resolve().parent.parent.joinpath("server.js").read_text(encoding="utf-8")
+ck("R2: tanggal sertifikat lokal", "fmtTgl" in _srv)
+ck("R2: badge rapat", "text-anchor=\"middle\"" in _srv)
+print(f"\nPUTARAN 2 STATIS: {ok} lulus kumulatif, {fail} gagal")
