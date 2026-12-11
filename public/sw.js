@@ -1,7 +1,7 @@
 // Service worker SIAP Aman — cangkang aplikasi offline + muat ulang cepat.
 // Strategi: navigasi network-first (cadangan cangkang), aset statis stale-while-revalidate, API network-only.
-const CACHE = "siap-aman-v1.17.13";
-const SHELL = ["/", "/app.js", "/theme.js", "/manifest.webmanifest", "/logo-wordmark.webp", "/logo-wordmark-putih.webp", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png", "/maskable-512.png", "/logo-icon.webp"];
+const CACHE = "siap-aman-v1.17.14";
+const SHELL = ["/", "/app.js", "/theme.js", "/manifest.webmanifest", "/logo-wordmark.webp", "/logo-wordmark-putih.webp", "/icon-192.png", "/logo-icon.webp"];
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => Promise.all(SHELL.map((u) => c.add(u).catch(() => {})))).then(() => self.skipWaiting()));
 });
@@ -19,12 +19,12 @@ self.addEventListener("fetch", (e) => {
       const copy = r.clone();
       caches.open(CACHE).then((c) => c.put("/", copy));
       return r;
-    }).catch(() => caches.match("/")));
+    }).catch(async () => (await caches.match("/")) || new Response("<h1>SIAP Aman</h1><p>Kamu sedang luring dan aplikasi belum tersimpan di perangkat ini. Sambungkan internet lalu muat ulang.</p>", { headers: { "Content-Type": "text/html; charset=utf-8" } })));
     return;
   }
   e.respondWith(caches.match(req).then((hit) => {
     const net = fetch(req).then((r) => {
-      if (r && r.ok) { const copy = r.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); }
+      if (r && r.ok) { const copy = r.clone(); caches.open(CACHE).then(async (c) => { await c.put(req, copy); const keys = await c.keys(); if (keys.length > 60) await Promise.all(keys.slice(0, keys.length - 60).map((k) => c.delete(k))); }).catch(() => {}); }
       return r;
     }).catch(() => hit);
     return hit || net;

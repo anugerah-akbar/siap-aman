@@ -75,6 +75,7 @@ def tm(email):
     return statistics.median(ts)
 ta=tm("tidakada@test.id"); tb=tm("ujia@test.id")
 ck("timing login setara (dummy scrypt)",ta>0.02 and abs(ta-tb)<0.25,f"{ta:.3f} vs {tb:.3f}")
+
 print(f"\nTOTAL: {ok} lulus, {fail} gagal")
 
 # --- Pemeriksaan tetap Tahap B (statis, 2026-12-10) ---
@@ -159,7 +160,7 @@ ck("A3: tanpa onclick inline (D-05)", 'onclick="route()"' not in _app and "data-
 ck("A3: label nav bawah pendek + aria-current (P1-1/P2-7)", "bnShort" in _app and 'aria-current="page"' in _app)
 ck("A3: menu aktif ikut tema (P2-1)", ".bottomnav a.on{color:var(--ok)" in _idx)
 _rm=re.search(r'class="trendpt"[^>]*r="(\d+)"', _app); _r=int(_rm.group(1)) if _rm else 0
-ck("A3: target sentuh tren fisik >=44px @254px + keyboard (P1-2)", _r*2*(254/520)>=44 and 'tabindex="0"' in _app, str(round(_r*2*(254/520),1)))
+ck("A3: target sentuh tren adaptif (maks 46, min 20) + keyboard (P1-2/A5)", "Math.max(20,Math.min(46,spacing/2))" in _app and 'tabindex="0"' in _app and "data-tip" in _app)
 ck("A3: Belajar tanpa render ulang (P1-3)", "cb.closest(\".card\")" in _app)
 ck("A3: garis kolom kuat (P2-3)", "--line-strong" in _idx)
 ck("A3: logo ramping", pathlib.Path(__file__).resolve().parent.parent.joinpath("public/logo-wordmark.webp").stat().st_size < 30000)
@@ -243,7 +244,7 @@ ck("A4: pesan saringan kosong (P2-12)", "filtEmpty" in _app and "filtInfo" in _a
 ck("A4: status dinamis terumumkan (P2-13)", 'role="progressbar"' in _app and 'role="status"' in _app)
 ck("A4: team/respond wajib verifikasi (F-01)", "needVerified(user)) return; // undangan" in _srv4)
 ck("A4: Google gerbang 2FA + sub cocok (F-02)", "user.googleSub !== info.sub" in _srv4 and _srv4.split("/api/auth/google")[1].index("need2fa")>0)
-ck("A4: 2FA wajib kata sandi + batas (F-03)", _srv4.count('rateLimited("2fa|" + user.id, 5, 15 * 60e3)')>=3 and "twofaPendingExp" in _srv4)
+ck("A4: 2FA wajib kata sandi + batas gagal-saja (F-03/A5-S5)", _srv4.count('ratePeek("2fa|" + user.id, 5, 15 * 60e3)')>=3 and _srv4.count('rateConsume("2fa|" + user.id)')>=4 and "twofaPendingExp" in _srv4)
 ck("A4: XFF hop tepercaya + kuota anon global (F-04)", "TRUST_PROXY_HOPS" in _srv4 and "anon|global" in _srv4)
 ck("A4: pembersihan bucket 24 jam (F-05)", "now - t < 86400e3" in _srv4)
 ck("A4: IPv6 terpetakan dinormalisasi (F-06)", "0x2002" in _srv4 and "0xffff" in _srv4)
@@ -320,5 +321,101 @@ ck("A4-F8: token reset lama ditolak",st==400,str(st))
 st,_,t=req("POST","/api/auth/reset",{"token":_tkR2 or "","password":"KataSandiBaru456!"})
 ck("A4-F8: token reset terbaru diterima",st==200,str(st))
 print(f"\nAUDIT PUTARAN 4 DINAMIS: {ok} lulus kumulatif, {fail} gagal")
+
+# ================= AUDIT PUTARAN 5: perjalanan pengguna + keamanan S-1..S-9 =================
+import pathlib as _pl5
+_app5 = _pl5.Path(__file__).resolve().parent.parent.joinpath("public/app.js").read_text(encoding="utf-8")
+_idx5 = _pl5.Path(__file__).resolve().parent.parent.joinpath("public/index.html").read_text(encoding="utf-8")
+_srv5 = _pl5.Path(__file__).resolve().parent.parent.joinpath("server.js").read_text(encoding="utf-8")
+_swt5 = _pl5.Path(__file__).resolve().parent.parent.joinpath("public/sw.js").read_text(encoding="utf-8")
+_pkg5 = json.loads(_pl5.Path(__file__).resolve().parent.parent.joinpath("package.json").read_text(encoding="utf-8"))
+def _seg5(src, start, end=None):
+    i = src.find(start)
+    if i < 0: return ""
+    j = src.find(end, i) if end else -1
+    return src[i:j] if j > i else src[i:i+6000]
+ck("A5-J1: anonProg sebelum tombol Periksa", _app5.index('id="anonProg"') < _app5.index('id="anonGo"'))
+ck("A5-J1: kartu anon sebelum btnrow Mulai Gratis", _app5.index('id="fAnon"') < _app5.index('href="#/daftar">${t("mulaiGratis")}'))
+ck("A5-J: scrollIntoView dipakai untuk keluaran", "scrollIntoView" in _app5 and "function scrollToEl" in _app5)
+ck("A5-J5: Periksa menonaktifkan tombol saat kirim", 'busy($("go"),L("Memulai' in _seg5(_app5, "function viewPeriksa", "function viewMelacak"))
+ck("A5-J5: bilah aksi hasil di bawah kartu skor", 'id="hasilActions"' in _seg5(_app5, "async function viewHasil", "async function viewRiwayat") and _seg5(_app5, "async function viewHasil", "async function viewRiwayat").index('id="hasilActions"') < _seg5(_app5, "async function viewHasil", "async function viewRiwayat").index("findingsBlock(r)"))
+ck("A5-J5: saringan temuan lengket", "filtrow sticky" in _app5 and ".filtrow.sticky" in _idx5)
+ck("A5-J2/J3: error menempel kolom", "insertAdjacentElement" in _seg5(_app5, "function setErr", "function focusErrField"))
+ck("A5-J4: flash reset tampil di Masuk", "ok=reset" in _app5 and "Kata sandi berhasil diganti" in _app5)
+ck("A5-J11: tombol 2FA pulih saat gagal", "doneBusy()" in _seg5(_app5, '$("btnTfaOn").onclick', "function viewAkun"))
+ck("A5-J11: salin kode pemulihan ada", 'id="btnRecCopy"' in _app5 and 'id="btnSecretCopy"' in _app5)
+ck("A5-J13: konfirmasi sebelum buat ulang kunci", "confirmDialog" in _seg5(_app5, "async function renderApiKey", "async function renderOwner"))
+ck("A5-J9: toast kemajuan belajar", 'L("Tersimpan — ","Saved — ")' in _app5)
+ck("A5-J8: jadwal baru disorot", 'classList.add("flash")' in _app5)
+ck("A5-J6: aksi publik di bawah skor", 'id="pubCopyTop"' in _seg5(_app5, "async function viewPublic", "async function viewHasil"))
+ck("A5-T1: warna navigasi menang spesifisitas", "nav.bottomnav a,nav.bottomnav a:visited{color:var(--muted)}" in _idx5)
+ck("A5-T2: --line kontras non-teks", "--line:#5d6f61" in _idx5 and "--line:#7d8f83" in _idx5)
+ck("A5-T3: pwmeter on3 terang", ".pwmeter i.on3{background:#7cb342}" in _idx5)
+ck("A5-T4: KPI 128px", "minmax(128px,1fr)" in _idx5)
+ck("A5-T5: tren radius adaptif", "Math.max(20,Math.min(46,spacing/2))" in _app5)
+ck("A5-T6: 2FA+Kunci API di seksi Keamanan", _app5.index('id="twofaBox"') < _app5.index('sechead">${L("Preferensi"') and _app5.index('id="apiKeyBox"') < _app5.index('sechead">${L("Preferensi"'))
+ck("A5-T7: Google tema+locale dinamis", "filled_black" in _app5 and "locale:LANG" in _app5)
+ck("A5-T8: label EN menu bawah pendek", '"/dasbor":["Dasbor","Dash"]' in _app5 and '"/jadwal":["Jadwal","Sched."]' in _app5)
+ck("A5-T9: versi seragam 1.17.14", _pkg5.get("version") == "1.17.14" and "siap-aman-v1.17.14" in _swt5 and 'APP_VERSION = "1.17.14"' in _srv5)
+ck("A5-S1: Google memeriksa lockout 2FA", 'ratePeek("google2fa|"' in _seg5(_srv5, "/api/auth/google", "/api/auth/lang"))
+ck("A5-S2: baseUrl allowlist host", "APP_ALLOWED_HOSTS" in _seg5(_srv5, "function baseUrl", "function checkTurnstile"))
+ck("A5-S7: API no-store", '"Cache-Control": "no-store"' in _srv5)
+ck("A5-S8: scrub cadangan saat hapus akun", "scrubUserFromBackups(user.id)" in _srv5)
+ck("A5-PQC: pertukaran kunci dilaporkan", "getEphemeralKeyInfo" in _srv5 and "pasca-kuantum" in _srv5)
+ck("A5-SC081: nasihat umur sertifikat", "SC-081" in _srv5 and "47 hari Mar 2029" in _srv5)
+ck("A5-GZIP: gzip+ETag statis", "gzipSync" in _srv5 and "if-none-match" in _srv5)
+# Dinamis S-6: JSON rusak -> 400
+st,_,t=req("POST","/api/auth/login",raw=b"{bukan json")
+ck("A5-S6: JSON rusak -> 400 badJson", st==400 and "auth.badJson" in t, str(st))
+# Dinamis S-7: header no-store
+st,h,t=req("GET","/api/auth/me",tok=tokA)
+ck("A5-S7: /api/auth/me no-store", st==200 and "no-store" in (h.get("Cache-Control") or ""), str(h.get("Cache-Control")))
+ck("A5: me memuat scansThisMonth", "scansThisMonth" in t)
+# Dinamis S-4: ekspor lengkap
+st,_,t=req("GET","/api/auth/export",tok=tokA); _ex=json.loads(t)
+ck("A5-S4: ekspor memuat jadwal/notifikasi/belajar/tim/sesi", all(k in _ex for k in ["akun","pemeriksaan","jadwal","notifikasi","progresBelajar","tim","sesi"]), str(sorted(_ex.keys())))
+ck("A5-S4: ekspor tanpa hash token", "tokenHash" not in t and "passwordHash" not in t)
+# Dinamis S-2: Host asing tidak masuk tautan reset di log
+st,_,t=req("POST","/api/auth/forgot",{"email":"ujia@test.id"},hdr={"Host":"evil.example.com"})
+_tkH=log_token("ujia@test.id","reset?token=")
+try: _logtxt=open(os.environ.get("SIAP_TEST_LOG","/tmp/audit4-base/server.log"),encoding="utf-8",errors="ignore").read()
+except Exception: _logtxt=""
+ck("A5-S2: tautan reset bebas Host asing", "evil.example.com/#/reset" not in _logtxt)
+# Dinamis learn: itemId sembarang ditolak
+st,_,t=req("POST","/api/learn/progress",{"itemId":"ngawur-123","done":True},tokA)
+ck("A5: learn itemId sembarang -> 400", st==400, str(st))
+# Dinamis S-3+S-5: pengguna F — alur 2FA sah penuh tidak 429; ganti-email & hapus akun terkunci sesudah 5 gagal
+st,_,t=req("POST","/api/auth/register",{"name":"Uji F","email":"ujif@test.id","password":"KataSandiKuat123!"},hdr={"X-Forwarded-For":"9.9.9.9"})
+tokF=json.loads(t).get("token"); verify_via_log("ujif@test.id")
+st,_,t=req("POST","/api/auth/2fa/setup",{"password":"KataSandiKuat123!"},tokF); _secF=json.loads(t).get("secret") or ""
+_kF=_b64.b32decode(_secF); _ctrF=int(time.time())//30
+_hF=_hmac.new(_kF,_st.pack(">Q",_ctrF),_hl.sha1).digest(); _oF=_hF[-1]&15
+_codeF=str(((_hF[_oF]&127)<<24|(_hF[_oF+1]&255)<<16|(_hF[_oF+2]&255)<<8|(_hF[_oF+3]&255))%1000000).zfill(6)
+st,_,t=req("POST","/api/auth/2fa/enable",{"code":_codeF,"password":"KataSandiKuat123!"},tokF)
+ck("A5-S5: enable 2FA sah", st==200, str(st))
+st,_,t=req("POST","/api/auth/2fa/disable",{"code":"000000","password":"KataSandiKuat123!"},tokF)
+ck("A5-S5: disable kode salah ditolak (bukan 429)", st==400, str(st))
+_ctrF2=int(time.time())//30+1
+_hF2=_hmac.new(_kF,_st.pack(">Q",_ctrF2),_hl.sha1).digest(); _oF2=_hF2[-1]&15
+_codeF2=str(((_hF2[_oF2]&127)<<24|(_hF2[_oF2+1]&255)<<16|(_hF2[_oF2+2]&255)<<8|(_hF2[_oF2+3]&255))%1000000).zfill(6)
+st,_,t=req("POST","/api/auth/2fa/disable",{"code":_codeF2,"password":"KataSandiKuat123!"},tokF)
+ck("A5-S5: alur 2FA sah penuh tidak terkunci 429", st==200, str(st))
+_seqF=[]
+for _i in range(6):
+    st,_,t=req("POST","/api/auth/change-email",{"newEmail":"baru"+str(_i)+"@test.id","password":"salah"},tokF); _seqF.append(st)
+ck("A5-S3: ganti-email sandi salah beruntun -> 429", 429 in _seqF, str(_seqF))
+_seqF=[]
+for _i in range(6):
+    st,_,t=req("POST","/api/auth/delete-account",{"password":"salah"},tokF); _seqF.append(st)
+ck("A5-S3: hapus akun sandi salah beruntun -> 429", 429 in _seqF, str(_seqF))
+# S-8: hapus akun F (sandi benar; bucket delacct hanya menghitung gagal — 5 gagal di atas mengunci, jadi pakai pengguna G segar)
+st,_,t=req("POST","/api/auth/register",{"name":"Uji G","email":"ujig@test.id","password":"KataSandiKuat123!"},hdr={"X-Forwarded-For":"9.9.9.8"})
+tokG=json.loads(t).get("token"); verify_via_log("ujig@test.id")
+st,_,t=req("POST","/api/auth/delete-account",{"password":"KataSandiKuat123!"},tokG)
+ck("A5-S8: hapus akun G berhasil", st==200, str(st))
+_dbpath=os.environ.get("SIAP_TEST_DB","/tmp/auditA/data/db.json")
+_bak=open(_dbpath+".bak",encoding="utf-8",errors="ignore").read() if _pl5.Path(_dbpath+".bak").exists() else ""
+ck("A5-S8: .bak bebas jejak pengguna terhapus", "ujig@test.id" not in _bak)
+print(f"\nAUDIT PUTARAN 5: {ok} lulus kumulatif, {fail} gagal")
 
 print(f"\nTOTAL: {ok} lulus, {fail} gagal")

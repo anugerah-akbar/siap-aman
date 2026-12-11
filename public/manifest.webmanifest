@@ -29,5 +29,38 @@
     }
   ],
   "id": "/",
-  "description": "Pemeriksa keamanan web lapisan standar: hingga 41 pemeriksaan pasif, skor jujur, laporan dwibahasa."
+  "description": "Pemeriksa keamanan web lapisan standar: hingga 41 pemeriksaan pasif, skor jujur, laporan dwibahasa.",
+  "lang": "id",
+  "dir": "ltr",
+  "categories": [
+    "security",
+    "utilities",
+    "productivity"
+  ],
+  "shortcuts": [
+    {
+      "name": "Periksa situs",
+      "short_name": "Periksa",
+      "url": "/#/periksa",
+      "icons": [
+        {
+          "src": "/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Dasbor",
+      "short_name": "Dasbor",
+      "url": "/#/dasbor",
+      "icons": [
+        {
+          "src": "/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    }
+  ]
 }
