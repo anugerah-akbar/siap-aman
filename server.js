@@ -14,7 +14,7 @@ const crypto = require("crypto");
 const { URL } = require("url");
 
 const PORT = process.env.PORT || 3000;
-const APP_VERSION = "1.17.11";
+const APP_VERSION = "1.17.13";
 const APP_URL = process.env.APP_URL || ("http://localhost:" + PORT);
 const PUBLIC_DIR = path.join(__dirname, "public");
 const DATA_DIR = process.env.DATA_DIR || __dirname;
@@ -87,9 +87,14 @@ async function passwordBreached(pw) {
 }
 const sha256 = (s) => crypto.createHash("sha256").update(s).digest("hex");
 function clientIp(req){
-  const xffParts = String(req.headers["x-forwarded-for"] || "").split(",").map((x) => x.trim()).filter(Boolean);
-  const xff = (xffParts[xffParts.length - 1] || "").replace(/^::ffff:/, "");
-  if (/^(\d{1,3}\.){3}\d{1,3}$/.test(xff) || /^[0-9a-fA-F:]+$/.test(xff)) return xff;
+  // XFF hanya dipercaya sejauh jumlah hop proxy tepercaya (TRUST_PROXY_HOPS, bawaan 1:
+  // proxy tepercaya menambahkan IP asli sebagai entri terakhir). 0 = abaikan XFF sama sekali.
+  const hops = Number(process.env.TRUST_PROXY_HOPS ?? 1);
+  if (hops > 0) {
+    const xffParts = String(req.headers["x-forwarded-for"] || "").split(",").map((x) => x.trim()).filter(Boolean);
+    const xff = (xffParts[xffParts.length - hops] || "").replace(/^::ffff:/, "");
+    if (/^(\d{1,3}\.){3}\d{1,3}$/.test(xff) || /^[0-9a-fA-F:]+$/.test(xff)) return xff;
+  }
   return String(req.socket.remoteAddress || "").replace(/^::ffff:/, "");
 }
 function deviceLabel(ua){ ua=String(ua||""); const os=/Android/i.test(ua)?"Android":/iPhone|iPad/i.test(ua)?"iOS":/Windows/i.test(ua)?"Windows":/Mac OS/i.test(ua)?"macOS":/Linux/i.test(ua)?"Linux":"Perangkat"; const br=/Edg\//i.test(ua)?"Edge":/Chrome/i.test(ua)?"Chrome":/Firefox/i.test(ua)?"Firefox":/Safari/i.test(ua)?"Safari":"Browser"; return os+" · "+br; }
@@ -117,6 +122,7 @@ function checkTurnstile(token, ip){
 }
 async function sendVerifyEmail(user, req, kind, newEmail){
   const token = crypto.randomBytes(32).toString("hex");
+  for (const v of db.verifies) if (v.userId === user.id && (v.kind || "verify") === (kind || "verify") && !v.used) v.used = true; // token lama dibatalkan
   db.verifies.push({ id: uid(), userId: user.id, kind: kind||"verify", newEmail: newEmail||"", tokenHash: sha256(token), expiresAt: new Date(Date.now()+24*3600e3).toISOString(), used: false });
   user.lastVerifySentAt = nowIso(); saveDb();
   const link = baseUrl(req) + "/#/verifikasi?token=" + token;
@@ -187,7 +193,8 @@ function rateConsume(key) {
 setInterval(() => {
   const now = Date.now();
   for (const [k, a] of loginAttempts) if (a.until && a.until < now - 3600e3) loginAttempts.delete(k);
-  for (const [k, arr] of rateBuckets) { const f = arr.filter(t => now - t < 3600e3); if (!f.length) rateBuckets.delete(k); else rateBuckets.set(k, f); }
+  // Jendela terpanjang kuota anon 24 jam — pembersihan jangan memangkas lebih pendek dari itu.
+  for (const [k, arr] of rateBuckets) { const f = arr.filter(t => now - t < 86400e3); if (!f.length) rateBuckets.delete(k); else rateBuckets.set(k, f); }
 }, 10 * 60 * 1000);
 
 // ---------- TOTP (verifikasi dua langkah) ----------
@@ -212,26 +219,28 @@ function totpCounterOk(user, code){
   }
   return false;
 }
-function recoveryCodeOk(user, code){
+async function recoveryCodeOk(user, code){
   if (!user || !Array.isArray(user.recoveryCodes) || !code) return false;
   const c = String(code).trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
   if (c.length < 8) return false;
   const h = sha256(c);
-  const i = user.recoveryCodes.indexOf(h);
-  if (i < 0) return false;
-  user.recoveryCodes.splice(i, 1);
-  return true;
+  for (let i = 0; i < user.recoveryCodes.length; i++) {
+    const stored = String(user.recoveryCodes[i] || "");
+    const ok = stored.includes(":") ? await verifyPassword(c, stored) : stored === h; // format baru scrypt "salt:hash"; lama sha256
+    if (ok) { user.recoveryCodes.splice(i, 1); return true; }
+  }
+  return false;
 }
-function makeRecoveryCodes(){
+async function makeRecoveryCodes(){
   const plain = [], hashed = [];
-  for (let i = 0; i < 8; i++) { const c = crypto.randomBytes(5).toString("hex").toUpperCase(); plain.push(c.slice(0,5) + "-" + c.slice(5)); hashed.push(sha256(c)); }
+  for (let i = 0; i < 8; i++) { const c = crypto.randomBytes(10).toString("hex").toUpperCase(); plain.push(c.slice(0,5) + "-" + c.slice(5,10) + "-" + c.slice(10,15) + "-" + c.slice(15)); hashed.push(await hashPassword(c)); }
   return { plain, hashed };
 }
 // ---------- Cadangan data berkala (14 hari terakhir) ----------
 function backupDb(){ try{ if (!loadDbFile(DB_FILE)) saveDb(); if (!loadDbFile(DB_FILE)) return; const dir=path.join(DATA_DIR,"backups"); fs.mkdirSync(dir,{recursive:true}); fs.copyFileSync(DB_FILE, path.join(dir,"db-"+new Date().toISOString().slice(0,10)+".json")); const files=fs.readdirSync(dir).filter(x=>x.startsWith("db-")).sort(); while(files.length>14) fs.unlinkSync(path.join(dir,files.shift())); }catch{} }
 setInterval(backupDb, 24*3600*1000); setTimeout(backupDb, 5000);
 
-function isOwner(u){ const oe=(process.env.OWNER_EMAIL||"").toLowerCase(); return oe ? u.email===oe : (db.users[0] && db.users[0].id===u.id); }
+function isOwner(u){ const oe=(process.env.OWNER_EMAIL||"").toLowerCase(); return !!oe && u.email===oe; } // gagal-tertutup: tanpa OWNER_EMAIL tidak ada pemilik
 function planOf(u) { return isOwner(u) ? "pro" : u.plan; }
 function publicUser(u) { return { id: u.id, name: u.name, email: u.email, plan: planOf(u), createdAt: u.createdAt, twofa: !!u.twofaSecret, lang: u.lang||"id", hasApiKey: !!u.apiKeyHash, apiKeyLast4: u.apiKeyLast4 || "", isOwner: isOwner(u), emailVerified: u.emailVerified !== false, webhookUrl: u.webhookUrl || "" }; }
 function logError(pathname, message){ try{ db.errors.unshift({ id: uid(), at: nowIso(), path: pathname||"", message: String(message||"").slice(0,300) }); db.errors=db.errors.slice(0,100); saveDb(); }catch{} }
@@ -290,8 +299,24 @@ function isPrivateIp(ip) {
     if (/^f[cd]/.test(v)) return true;
     if (/^ff/.test(v)) return true;
     if (v.startsWith("2001:db8")) return true;
-    const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(v);
-    if (mapped) return isPrivateIp(mapped[1]);
+    // Urai hextet agar bentuk terpetakan heksadesimal (::ffff:7f00:1), kompatibel (::7f00:1),
+    // dan 6to4 (2002:7f00:1::) tidak lolos sebagai "publik".
+    let h = null;
+    try {
+      const [l, r] = v.split("::");
+      const lp = l ? l.split(":") : [], rp = r !== undefined && r !== "" ? r.split(":") : [];
+      const expand = (arr) => arr.flatMap((p) => p.includes(".") ? (() => { const o = p.split(".").map(Number); return [((o[0] << 8) | o[1]).toString(16), ((o[2] << 8) | o[3]).toString(16)]; })() : [p]);
+      const L = expand(lp), R = expand(rp);
+      h = v.includes("::") ? [...L, ...Array(Math.max(0, 8 - L.length - R.length)).fill("0"), ...R] : L;
+      if (h.length !== 8) h = null; else h = h.map((x) => parseInt(x || "0", 16));
+    } catch { h = null; }
+    if (h) {
+      const embedded = [(h[6] >> 8) & 255, h[6] & 255, (h[7] >> 8) & 255, h[7] & 255].join(".");
+      if (h.slice(0, 5).every((x) => x === 0) && h[5] === 0xffff) return isPrivateIp(embedded); // ::ffff:0:0/96
+      if (h.slice(0, 6).every((x) => x === 0)) return isPrivateIp(embedded); // kompatibel ::/96 (termasuk ::1 sudah ditolak di atas)
+      if (h[0] === 0x2002) return isPrivateIp([(h[1] >> 8) & 255, h[1] & 255, (h[2] >> 8) & 255, h[2] & 255].join(".")); // 6to4
+      if (h[0] === 0x2001 && h[1] === 0x0000) return true; // Teredo menyembunyikan IPv4 terobfuskasi — tolak
+    }
     return false;
   }
   return true; // bukan IP valid -> anggap tidak aman
@@ -1363,7 +1388,7 @@ const server = http.createServer(async (req, res) => {
       const user = db.users.find((x) => x.email === em);
       if (!user) { await verifyPassword(String(password || ""), DUMMY_PW_HASH); noteLoginFail(em, ip); return sendJson(401, { error: "Email atau kata sandi salah.", code: "auth.badCreds" }); }
       if (!(await verifyPassword(String(password || ""), user.passwordHash))) { noteLoginFail(em, ip); return sendJson(401, { error: "Email atau kata sandi salah.", code: "auth.badCreds" }); }
-      if (user.twofaSecret) { if (!code) return sendJson(200, { need2fa: true }); if (!totpCounterOk(user, code) && !recoveryCodeOk(user, code)) { noteLoginFail(em, ip); return sendJson(401, { error: "Kode 2FA salah.", code: "auth.2faBad" }); } if (!String(user.twofaSecret).startsWith("enc:v1:")) user.twofaSecret = encSecret(user.twofaSecret); saveDb(); }
+      if (user.twofaSecret) { if (!code) return sendJson(200, { need2fa: true }); if (!totpCounterOk(user, code) && !(await recoveryCodeOk(user, code))) { noteLoginFail(em, ip); return sendJson(401, { error: "Kode 2FA salah.", code: "auth.2faBad" }); } if (!String(user.twofaSecret).startsWith("enc:v1:")) user.twofaSecret = encSecret(user.twofaSecret); saveDb(); }
       clearLoginFails(em, ip);
       noteNewDevice(user, req);
       return sendJson(200, { token: makeSession(user.id, req), user: publicUser(user) });
@@ -1383,6 +1408,7 @@ const server = http.createServer(async (req, res) => {
       const limited = rateLimited("forgot|" + clientIp(req), 5, 3600e3) || rateLimited("forgotmail|" + em, 3, 3600e3);
       const user = limited ? null : db.users.find((x) => x.email === em);
       if (user) {
+        for (const r of db.resets) if (r.userId === user.id && !r.used) r.used = true; // tautan reset lama dibatalkan
         const token = crypto.randomBytes(32).toString("hex");
         db.resets.push({ id: uid(), userId: user.id, tokenHash: sha256(token), expiresAt: new Date(Date.now() + 3600e3).toISOString(), used: false });
         saveDb();
@@ -1408,6 +1434,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (u.pathname === "/api/auth/change-password" && req.method === "POST") {
       const user = needAuth(); if (!user) return;
+      if (rateLimited("chgpw|" + user.id, 5, 15 * 60e3)) return sendJson(429, { error: "Terlalu banyak percobaan. Coba lagi 15 menit lagi.", code: "auth.rate" });
       const { oldPassword, newPassword } = await readBody();
       if (!(await verifyPassword(String(oldPassword || ""), user.passwordHash))) return sendJson(401, { error: "Kata sandi lama salah.", code: "auth.badCreds" });
       const pwErr2 = passwordPolicyError(String(newPassword || ""));
@@ -1435,23 +1462,39 @@ const server = http.createServer(async (req, res) => {
     }
     if (u.pathname === "/api/auth/2fa/setup" && req.method === "POST") {
       const user = needAuth(); if (!user) return;
-      user.twofaPending = b32encode(crypto.randomBytes(20)); saveDb();
-      return sendJson(200, { secret: user.twofaPending, otpauth: "otpauth://totp/SIAP%20Aman:" + encodeURIComponent(user.email) + "?secret=" + user.twofaPending + "&issuer=SIAP%20Aman" });
+      if (rateLimited("2fa|" + user.id, 5, 15 * 60e3)) return sendJson(429, { error: "Terlalu banyak percobaan. Coba lagi 15 menit lagi.", code: "auth.rate" });
+      const { password, code } = await readBody();
+      if (!user.passwordHash || !(await verifyPassword(String(password || ""), user.passwordHash))) return sendJson(401, { error: "Kata sandi salah.", code: "auth.badCreds" });
+      if (user.twofaSecret && !totpCounterOk(user, code) && !(await recoveryCodeOk(user, code))) return sendJson(401, { error: "Kode 2FA aktif salah. Penggantian 2FA dibatalkan.", code: "auth.2faBad" });
+      const plain = b32encode(crypto.randomBytes(20));
+      user.twofaPending = encSecret(plain); user.twofaPendingExp = Date.now() + 15 * 60e3; saveDb();
+      return sendJson(200, { secret: plain, otpauth: "otpauth://totp/SIAP%20Aman:" + encodeURIComponent(user.email) + "?secret=" + plain + "&issuer=SIAP%20Aman" });
     }
     if (u.pathname === "/api/auth/2fa/enable" && req.method === "POST") {
       const user = needAuth(); if (!user) return;
-      const { code } = await readBody();
-      const probe = { twofaSecret: user.twofaPending, totpLastCounter: 0 };
-      if (!user.twofaPending || !totpCounterOk(probe, code)) return sendJson(400, { error: "Kode tidak cocok. Periksa jam perangkat dan coba lagi.", code: "auth.2faBad" });
-      user.twofaSecret = encSecret(user.twofaPending); user.totpLastCounter = probe.totpLastCounter; delete user.twofaPending;
-      const rec = makeRecoveryCodes(); user.recoveryCodes = rec.hashed; saveDb();
+      if (rateLimited("2fa|" + user.id, 5, 15 * 60e3)) return sendJson(429, { error: "Terlalu banyak percobaan. Coba lagi 15 menit lagi.", code: "auth.rate" });
+      const { code, password } = await readBody();
+      if (!user.passwordHash || !(await verifyPassword(String(password || ""), user.passwordHash))) return sendJson(401, { error: "Kata sandi salah.", code: "auth.badCreds" });
+      const pendingPlain = user.twofaPending && user.twofaPendingExp && user.twofaPendingExp > Date.now() ? decSecret(user.twofaPending) : "";
+      const probe = { twofaSecret: pendingPlain, totpLastCounter: 0 };
+      if (!pendingPlain || !totpCounterOk(probe, code)) return sendJson(400, { error: "Kode tidak cocok atau penyiapan kedaluwarsa. Periksa jam perangkat dan mulai lagi.", code: "auth.2faBad" });
+      user.twofaSecret = encSecret(pendingPlain); user.totpLastCounter = probe.totpLastCounter; delete user.twofaPending; delete user.twofaPendingExp;
+      const rec = await makeRecoveryCodes(); user.recoveryCodes = rec.hashed;
+      const mCur2 = /^Bearer\s+(.+)$/.exec(req.headers.authorization || "");
+      db.sessions = db.sessions.filter((s) => s.userId !== user.id || (mCur2 && s.tokenHash === sha256(mCur2[1]))); // sesi lain dicabut saat 2FA aktif
+      saveDb();
       return sendJson(200, { ok: true, recoveryCodes: rec.plain });
     }
     if (u.pathname === "/api/auth/2fa/disable" && req.method === "POST") {
       const user = needAuth(); if (!user) return;
-      const { code } = await readBody();
-      if (!totpCounterOk(user, code) && !recoveryCodeOk(user, code)) return sendJson(400, { error: "Kode 2FA salah.", code: "auth.2faBad" });
-      delete user.twofaSecret; delete user.recoveryCodes; delete user.totpLastCounter; saveDb();
+      if (rateLimited("2fa|" + user.id, 5, 15 * 60e3)) return sendJson(429, { error: "Terlalu banyak percobaan. Coba lagi 15 menit lagi.", code: "auth.rate" });
+      const { code, password } = await readBody();
+      if (!user.passwordHash || !(await verifyPassword(String(password || ""), user.passwordHash))) return sendJson(401, { error: "Kata sandi salah.", code: "auth.badCreds" });
+      if (!totpCounterOk(user, code) && !(await recoveryCodeOk(user, code))) return sendJson(400, { error: "Kode 2FA salah.", code: "auth.2faBad" });
+      delete user.twofaSecret; delete user.recoveryCodes; delete user.totpLastCounter;
+      const mCur3 = /^Bearer\s+(.+)$/.exec(req.headers.authorization || "");
+      db.sessions = db.sessions.filter((s) => s.userId !== user.id || (mCur3 && s.tokenHash === sha256(mCur3[1]))); // sesi lain dicabut saat 2FA nonaktif
+      saveDb();
       return sendJson(200, { ok: true });
     }
     if (u.pathname === "/api/auth/delete-account" && req.method === "POST") {
@@ -1460,7 +1503,7 @@ const server = http.createServer(async (req, res) => {
       if (!user.passwordHash || !(await verifyPassword(String(password || ""), user.passwordHash))) return sendJson(401, { error: "Kata sandi salah. Penghapusan akun dibatalkan.", code: "auth.badCreds" });
       if (user.twofaSecret) {
         const c = String(code || "").trim();
-        if (!totpCounterOk(user, c) && !recoveryCodeOk(user, c)) return sendJson(401, { error: "Kode 2FA salah. Penghapusan akun dibatalkan.", code: "auth.2faBad" });
+        if (!totpCounterOk(user, c) && !(await recoveryCodeOk(user, c))) return sendJson(401, { error: "Kode 2FA salah. Penghapusan akun dibatalkan.", code: "auth.2faBad" });
         saveDb();
       }
       db.users = db.users.filter((x) => x.id !== user.id);
@@ -1486,15 +1529,16 @@ const server = http.createServer(async (req, res) => {
       if (!v) return sendJson(400, { error: "Tautan konfirmasi tidak berlaku atau sudah kedaluwarsa. Minta tautan baru dari halaman Akun Saya." });
       const user = db.users.find((x) => x.id === v.userId);
       if (!user) return sendJson(400, { error: "Akun tidak ditemukan." });
-      v.used = true;
       if (v.kind === "change-email" && v.newEmail) {
-        if (db.users.some((x) => x.email === v.newEmail && x.id !== user.id)) return sendJson(409, { error: "Email baru sudah dipakai akun lain." });
+        if (db.users.some((x) => x.email === v.newEmail && x.id !== user.id)) return sendJson(409, { error: "Email baru sudah dipakai akun lain." }); // konflik diperiksa sebelum token ditandai terpakai
+        v.used = true;
         const oldEmail = user.email; user.email = v.newEmail; user.emailVerified = true;
         db.sessions = db.sessions.filter((s) => s.userId !== user.id);
         saveDb();
         sendEmail(oldEmail, user.lang === "en" ? "Your SIAP Aman email was changed" : "Email akun SIAP Aman diganti", user.lang === "en" ? "Hello " + user.name + ",\n\nYour SIAP Aman account email was changed to " + v.newEmail + " on " + new Date().toLocaleString("en-GB") + ".\n\nIf this was not you, contact the platform owner.\n\nSIAP Aman — Sistem Informasi Akbar Platform" : "Halo " + user.name + ",\n\nAlamat email akun SIAP Aman kamu telah diganti menjadi " + v.newEmail + " pada " + new Date().toLocaleString("id-ID") + ".\n\nBila ini bukan kamu, segera hubungi pemilik platform.\n\nSIAP Aman — Sistem Informasi Akbar Platform");
         return sendJson(200, { ok: true, changed: true });
       }
+      v.used = true;
       user.emailVerified = true; saveDb();
       return sendJson(200, { ok: true });
     }
@@ -1563,6 +1607,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (u.pathname === "/api/scan/anon/start" && req.method === "POST") {
       if (ratePeek("anon|" + clientIp(req), 5, 86400e3).limited) return sendJson(429, { error: "Batas pindai gratis tanpa akun hari ini tercapai (5x). Daftar gratis untuk melanjutkan.", code: "scan.anonRate" });
+      if (ratePeek("anon|global", 300, 86400e3).limited) return sendJson(429, { error: "Kuota pindai tanpa akun hari ini sudah penuh. Daftar gratis untuk melanjutkan.", code: "scan.anonRate" });
       const { url, authorized, turnstileToken } = await readBody();
       if (!authorized) return sendJson(400, { error: "Centang pernyataan izin dulu: situs milikmu atau masuk ruang lingkup program resmi.", code: "scan.needConsent" });
       if (!(await checkTurnstile(turnstileToken, clientIp(req)))) return sendJson(400, { error: "Verifikasi anti-bot gagal. Muat ulang halaman dan coba lagi.", code: "auth.turnstile" });
@@ -1570,7 +1615,7 @@ const server = http.createServer(async (req, res) => {
       if (vt.error) return sendJson(400, { error: vt.error, code: vt.code });
       const runningAll = [...scanJobs.values()].filter((j) => j.status === "berjalan").length;
       if (runningAll >= 3) return sendJson(429, { error: "Pemeriksaan lain masih berjalan. Tunggu sampai selesai.", code: "scan.busy" });
-      rateConsume("anon|" + clientIp(req));
+      rateConsume("anon|" + clientIp(req)); rateConsume("anon|global");
       const job = { id: uid(), userId: null, target: vt.target, status: "berjalan", steps: ["Koneksi HTTPS", "Pengalihan HTTP ke HTTPS", "Sertifikat TLS", "Header keamanan", "Cookie & security.txt", "Paparan & konten", "Menyusun laporan"], stepIndex: 0, stepLabel: "Menyiapkan", percent: 0, cancelled: false, resultId: null };
       scanJobs.set(job.id, job);
       runScan(job).then(() => { lastScanOkAt = nowIso(); }).catch((e) => { job.status = "gagal"; job.error = "Pemeriksaan gagal di tengah jalan. Coba lagi."; logError("/api/scan/anon/start", e.message); });
@@ -1689,7 +1734,7 @@ const server = http.createServer(async (req, res) => {
     if (u.pathname === "/api/auth/google" && req.method === "POST") {
       const clientId = process.env.GOOGLE_CLIENT_ID || "";
       if (!clientId) return sendJson(501, { error: "Masuk Google belum diaktifkan pemilik platform (GOOGLE_CLIENT_ID belum diatur)." });
-      const { credential } = await readBody();
+      const { credential, code } = await readBody();
       if (!credential) return sendJson(400, { error: "Kredensial Google tidak ada." });
       const info = await new Promise((resolve) => {
         https.get("https://oauth2.googleapis.com/tokeninfo?id_token=" + encodeURIComponent(credential), { timeout: 10000 }, (res) => { let d = ""; res.on("data", (c) => (d += c)); res.on("end", () => { try { resolve(JSON.parse(d)); } catch { resolve(null); } }); }).on("error", () => resolve(null));
@@ -1700,7 +1745,9 @@ const server = http.createServer(async (req, res) => {
       let user = db.users.find((x) => x.email === em);
       if (user && user.emailVerified === false && !user.googleSub) return sendJson(409, { error: "Email ini sudah terdaftar dengan kata sandi tetapi belum terkonfirmasi. Masuk dengan kata sandi lalu konfirmasi email, atau atur ulang kata sandi.", code: "auth.googleConflict" });
       if (!user) { user = { id: uid(), name: info.name || em.split("@")[0], email: em, passwordHash: await hashPassword(crypto.randomBytes(24).toString("hex")), plan: "gratis", createdAt: nowIso(), googleSub: info.sub, emailVerified: true, knownDevices: [] }; db.users.push(user); }
+      if (user.googleSub && info.sub && user.googleSub !== info.sub) return sendJson(409, { error: "Akun Google ini tidak cocok dengan yang terhubung ke email ini.", code: "auth.googleConflict" });
       if (!user.googleSub) user.googleSub = info.sub;
+      if (user.twofaSecret) { if (!code) return sendJson(200, { need2fa: true }); if (!totpCounterOk(user, code) && !(await recoveryCodeOk(user, code))) { noteLoginFail(em, clientIp(req)); return sendJson(401, { error: "Kode 2FA salah.", code: "auth.2faBad" }); } }
       user.emailVerified = true;
       noteNewDevice(user, req);
       saveDb();
@@ -1854,6 +1901,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (u.pathname === "/api/team/respond" && req.method === "POST") {
       const user = needAuth(); if (!user) return;
+      if (!needVerified(user)) return; // undangan hanya bisa diterima sesudah kepemilikan email terbukti
       const { teamId, accept } = await readBody();
       const team = db.teams.find((t) => t.id === teamId);
       const m = team && team.members.find((x) => x.userId === user.id && x.status === "diundang");

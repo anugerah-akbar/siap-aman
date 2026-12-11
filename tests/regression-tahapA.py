@@ -16,15 +16,22 @@ def ck(name,cond,extra=""):
     global ok,fail
     print(("LULUS " if cond else "GAGAL ")+name+(" "+extra if extra else ""))
     ok+= 1 if cond else 0; fail+= 0 if cond else 1
+def log_token(email, frag="verifikasi?token="):
+    # Ambil token dari tautan yang dicatat server di log (mode tanpa penyedia email).
+    # SIAP_TEST_LOG menunjuk berkas stdout server uji.
+    try: txt=open(os.environ.get("SIAP_TEST_LOG","/tmp/audit4-base/server.log"),encoding="utf-8",errors="ignore").read()
+    except Exception: return None
+    toks=[m.group(1) for m in re.finditer(re.escape(email)+r"[^\n]*?"+re.escape(frag)+r"([0-9a-f]+)", txt)]
+    return toks[-1] if toks else None
+def verify_via_log(email):
+    tk=log_token(email)
+    if not tk: return 0
+    st,_,_=req("POST","/api/auth/verify",{"token":tk})
+    return st
 # daftar pengguna uji
 st,_,t=req("POST","/api/auth/register",{"name":"Uji A","email":"ujia@test.id","password":"KataSandiKuat123!"})
 d=json.loads(t); tokA=d.get("token"); ck("daftar A",st==201,str(st))
-# verifikasi via db
-db=json.load(open(os.environ.get("SIAP_TEST_DB","/tmp/auditA/data/db.json")))
-# token verifikasi tidak tersimpan mentah; pakai jalur: set emailVerified langsung utk uji (mekanik token sudah terbukti audit fungsi)
-for u in db["users"]:
-    if u["email"]=="ujia@test.id": u["emailVerified"]=True
-json.dump(db,open(os.environ.get("SIAP_TEST_DB","/tmp/auditA/data/db.json"),"w"))
+ck("verifikasi A via tautan log", verify_via_log("ujia@test.id")==200)
 # 1) hapus akun tanpa kata sandi -> 401; kata sandi salah -> 401
 st,_,t=req("POST","/api/auth/delete-account",{},tokA); ck("hapus akun tanpa sandi ditolak",st==401,str(st))
 st,_,t=req("POST","/api/auth/delete-account",{"password":"salah"},tokA); ck("hapus akun sandi salah ditolak",st==401,str(st))
@@ -151,7 +158,8 @@ ck("A3: body terlalu besar menghentikan handler (D-09)", "tooLarge: true" in _sr
 ck("A3: tanpa onclick inline (D-05)", 'onclick="route()"' not in _app and "data-retry" in _app)
 ck("A3: label nav bawah pendek + aria-current (P1-1/P2-7)", "bnShort" in _app and 'aria-current="page"' in _app)
 ck("A3: menu aktif ikut tema (P2-1)", ".bottomnav a.on{color:var(--ok)" in _idx)
-ck("A3: target sentuh tren 24 + keyboard (P1-2)", 'r="24"' in _app and 'tabindex="0"' in _app)
+_rm=re.search(r'class="trendpt"[^>]*r="(\d+)"', _app); _r=int(_rm.group(1)) if _rm else 0
+ck("A3: target sentuh tren fisik >=44px @254px + keyboard (P1-2)", _r*2*(254/520)>=44 and 'tabindex="0"' in _app, str(round(_r*2*(254/520),1)))
 ck("A3: Belajar tanpa render ulang (P1-3)", "cb.closest(\".card\")" in _app)
 ck("A3: garis kolom kuat (P2-3)", "--line-strong" in _idx)
 ck("A3: logo ramping", pathlib.Path(__file__).resolve().parent.parent.joinpath("public/logo-wordmark.webp").stat().st_size < 30000)
@@ -168,10 +176,7 @@ ck("A3-D1: v1 konkuren satu ditolak busy", sorted(_res)==[200,429], str(_res))
 # A3-D2: undangan tim menunggu persetujuan
 st,_,t=req("POST","/api/auth/register",{"name":"Uji B","email":"ujib2@test.id","password":"KataSandiKuat123!"})
 tokB=json.loads(t).get("token")
-db=json.load(open(os.environ.get("SIAP_TEST_DB","/tmp/auditA/data/db.json")))
-for u in db["users"]:
-    if u["email"]=="ujib2@test.id": u["emailVerified"]=True
-json.dump(db,open(os.environ.get("SIAP_TEST_DB","/tmp/auditA/data/db.json"),"w"))
+ck("A3-D2: verifikasi B via tautan log", verify_via_log("ujib2@test.id")==200)
 st,_,t=req("POST","/api/team",{"name":"Tim Uji"},tokA)
 st,_,t=req("POST","/api/team/invite",{"email":"ujib2@test.id","role":"anggota"},tokA)
 ck("A3-D2: undangan terkirim",st==200,str(st))
@@ -181,11 +186,11 @@ ck("A3-D2: undangan terlihat penerima",len(_inv)==1,str(st))
 st,_,t=req("POST","/api/team/respond",{"teamId":_inv[0]["teamId"] if _inv else "x","accept":True},tokB)
 st,_,t=req("GET","/api/team",tok=tokB); ck("A3-D2: anggota sesudah terima",json.loads(t).get("team") is not None)
 # A3-D3: rahasia TOTP terenkripsi di db
-st,_,t=req("POST","/api/auth/2fa/setup",{},tokB); _sec=json.loads(t).get("secret") or ""
+st,_,t=req("POST","/api/auth/2fa/setup",{"password":"KataSandiKuat123!"},tokB); _sec=json.loads(t).get("secret") or ""
 _k=_b64.b32decode(_sec); _ctr=int(time.time())//30
 _h=_hmac.new(_k,_st.pack(">Q",_ctr),_hl.sha1).digest(); _o=_h[-1]&15
 _code=str(((_h[_o]&127)<<24|(_h[_o+1]&255)<<16|(_h[_o+2]&255)<<8|(_h[_o+3]&255))%1000000).zfill(6)
-st,_,t=req("POST","/api/auth/2fa/enable",{"code":_code},tokB)
+st,_,t=req("POST","/api/auth/2fa/enable",{"code":_code,"password":"KataSandiKuat123!"},tokB)
 db=json.load(open(os.environ.get("SIAP_TEST_DB","/tmp/auditA/data/db.json")))
 _ub=[u for u in db["users"] if u["email"]=="ujib2@test.id"][0]
 ck("A3-D3: 2FA aktif + rahasia terenkripsi",st==200 and str(_ub.get("twofaSecret","")).startswith("enc:v1:"),str(st))
@@ -205,4 +210,115 @@ if _pid:
         if f.get("id") in ("cookie","cookiesamesite"): _ev+=(f.get("evidence") or "")+"\n"
 ck("A3-D4: nilai cookie tidak bocor di bukti publik", bool(_pid) and not re.search(r"=[A-Za-z0-9_\-]{16,}",_ev) and ("•••" in _ev or _ev.strip()==""), str(_pid))
 print(f"\nAUDIT PUTARAN 3 DINAMIS: {ok} lulus kumulatif, {fail} gagal")
+# --- Pemeriksaan tetap Audit Putaran 4 (2026-12-11) ---
+_srv4 = pathlib.Path(__file__).resolve().parent.parent.joinpath("server.js").read_text(encoding="utf-8")
+_swt4 = pathlib.Path(__file__).resolve().parent.parent.joinpath("public/sw.js").read_text(encoding="utf-8")
+_pkg4 = json.loads(pathlib.Path(__file__).resolve().parent.parent.joinpath("package.json").read_text(encoding="utf-8"))
+def _lum(hexc):
+    hexc=hexc.lstrip("#"); r,g,b=[int(hexc[i:i+2],16)/255 for i in (0,2,4)]
+    f=lambda c: c/12.92 if c<=0.03928 else ((c+0.055)/1.055)**2.4
+    return 0.2126*f(r)+0.7152*f(g)+0.0722*f(b)
+def _ratio(fg,bg):
+    l1,l2=_lum(fg),_lum(bg); return (max(l1,l2)+0.05)/(min(l1,l2)+0.05)
+ck("A4: versi seragam APP_VERSION=package=cache SW (F-12)", ('APP_VERSION = "'+_pkg4["version"]+'"') in _srv4 and ("siap-aman-v"+_pkg4["version"]) in _swt4)
+ck("A4: SW terdaftar tingkat atas (P1-1)", "function registerSW()" in _app and "registerSW();" in _app and "serviceWorker.register" not in _app.split("function setLang(l)")[1].split("localStorage.setItem")[0])
+_zm=int(re.search(r"\.modal\{[^}]*z-index:(\d+)", _idx).group(1)); _zb=int(re.search(r"\.bottomnav\{[^}]*z-index:(\d+)", _idx).group(1))
+ck("A4: modal di atas nav bawah (P1-2)", _zm>_zb, f"{_zm}>{_zb}")
+ck("A4: tombol Google lebar dinamis (P1-3)", "Math.min(320" in _app and "clientWidth" in _app and "width:320" not in _app)
+_print4=_idx.split("@media print{body{background:#fff")[1].split("}}")[0]
+ck("A4: cetak membuka details + palet terang (P1-4)", "beforeprint" in _app and ".filtrow" in _print4 and "display:none!important" in _print4 and ".st-lolos{color:#0d7a34!important}" in _print4 and "overflow:visible" in _print4)
+ck("A4: kontras tombol terpilih & cetak AA (P2-2/P1-4)", _ratio("#ffffff","#0d7a34")>=4.5 and _ratio("#0d7a34","#ffffff")>=4.5 and _ratio("#b3261e","#ffffff")>=4.5 and _ratio("#8a5a00","#ffffff")>=4.5, str(round(_ratio("#ffffff","#0d7a34"),2)))
+ck("A4: aria-pressed kelompok pilihan (P2-7)", _app.count("aria-pressed")>=10)
+ck("A4: formulir semantik Enter (P2-9)", _app.count('<form id="f')>=6 and _app.count('type="submit"')>=6)
+ck("A4: fokus rute sesudah render (P2-10)", ",350)" not in _app.split("async function route()")[1].split("function themePref")[0] and "_dispatch" in _app)
+ck("A4: peta menu aktif induk (P2-3)", "navParent" in _app and '"/hasil":"/riwayat"' in _app)
+ck("A4: tautan aksi 44px (P2-4)", _app.count('class="actlink"')>=4 and ".actlink{display:inline-flex;align-items:center;min-height:44px" in _idx)
+ck("A4: storyhead membungkus (P2-5)", "flex-wrap:wrap" in _idx.split(".storyhead{")[1][:120])
+ck("A4: chevron summary (P2-15)", "summary::after" in _idx)
+ck("A4: delbox gulir + dialog bernama (P2-16)", "max-height:calc(100dvh - 32px);overflow:auto" in _idx and 'aria-labelledby="delTitle"' in _app and "prevFocus" in _app)
+ck("A4: safe-area iOS (P2-14)", "viewport-fit=cover" in _idx and "safe-area-inset-top" in _idx)
+ck("A4: closeBtn bernama (P2-18)", 'aria-label="${L("Tutup","Close")}"' in _app)
+ck("A4: pubToggle render ulang badge (P2-11)", "badgeWrap" in _app and "badgeCardHtml(r.publicId)" in _app.split("pt.onchange")[1][:600])
+ck("A4: pesan saringan kosong (P2-12)", "filtEmpty" in _app and "filtInfo" in _app)
+ck("A4: status dinamis terumumkan (P2-13)", 'role="progressbar"' in _app and 'role="status"' in _app)
+ck("A4: team/respond wajib verifikasi (F-01)", "needVerified(user)) return; // undangan" in _srv4)
+ck("A4: Google gerbang 2FA + sub cocok (F-02)", "user.googleSub !== info.sub" in _srv4 and _srv4.split("/api/auth/google")[1].index("need2fa")>0)
+ck("A4: 2FA wajib kata sandi + batas (F-03)", _srv4.count('rateLimited("2fa|" + user.id, 5, 15 * 60e3)')>=3 and "twofaPendingExp" in _srv4)
+ck("A4: XFF hop tepercaya + kuota anon global (F-04)", "TRUST_PROXY_HOPS" in _srv4 and "anon|global" in _srv4)
+ck("A4: pembersihan bucket 24 jam (F-05)", "now - t < 86400e3" in _srv4)
+ck("A4: IPv6 terpetakan dinormalisasi (F-06)", "0x2002" in _srv4 and "0xffff" in _srv4)
+ck("A4: owner gagal-tertutup (F-07)", "!!oe && u.email===oe" in _srv4 and "db.users[0]" not in _srv4.split("function isOwner")[1][:200])
+ck("A4: token lama dibatalkan (F-08)", "token lama dibatalkan" in _srv4 and "tautan reset lama dibatalkan" in _srv4)
+ck("A4: kode pemulihan 80 bit scrypt (F-10)", "randomBytes(10)" in _srv4 and "await hashPassword(c)" in _srv4)
+ck("A4: konflik ganti-email sebelum used (F-11)", _srv4.index("konflik diperiksa sebelum token ditandai terpakai") < _srv4.index("v.used = true;", _srv4.index("konflik diperiksa")))
+print(f"\nAUDIT PUTARAN 4 STATIS: {ok} lulus kumulatif, {fail} gagal")
+
+# --- Dinamis Audit Putaran 4 ---
+# F-01: penerima belum terverifikasi tidak bisa menerima undangan
+st,_,t=req("POST","/api/auth/register",{"name":"Uji C","email":"ujic@test.id","password":"KataSandiKuat123!"})
+tokC=json.loads(t).get("token")
+st,_,t=req("POST","/api/team/invite",{"email":"ujic@test.id","role":"anggota"},tokA)
+ck("A4-F1: undangan ke C terkirim",st==200,str(st))
+st,_,t=req("GET","/api/team/invites",tok=tokC); _invC=json.loads(t).get("invites") or []
+st,_,t=req("POST","/api/team/respond",{"teamId":_invC[0]["teamId"] if _invC else "x","accept":True},tokC)
+ck("A4-F1: terima undangan tanpa verifikasi ditolak 403",st==403,str(st))
+st,_,t=req("GET","/api/team",tok=tokC); ck("A4-F1: C bukan anggota tim",json.loads(t).get("team") is None)
+# F-03: 2FA setup/disable tanpa kata sandi ditolak; tebakan beruntun terkunci 429
+st,_,t=req("POST","/api/auth/2fa/setup",{},tokB)
+ck("A4-F3: setup 2FA tanpa kata sandi ditolak 401",st==401,str(st))
+st,_,t=req("POST","/api/auth/2fa/disable",{"code":"000000"},tokB)
+ck("A4-F3: disable 2FA tanpa kata sandi ditolak 401",st==401,str(st))
+_seq=[]
+for _i in range(4):
+    st,_,t=req("POST","/api/auth/2fa/disable",{"code":"000000","password":"salah"},tokB); _seq.append(st)
+ck("A4-F3: tebakan 2FA beruntun terkunci 429",429 in _seq,str(_seq))
+# F-06: SSRF bentuk IPv6 terpetakan heksadesimal ditolak
+for _tg in ["http://[::ffff:7f00:1]/","http://[::7f00:1]/","http://[0:0:0:0:0:ffff:7f00:1]/","http://[::ffff:127.0.0.1]/"]:
+    st,_,t=req("POST","/api/scan/anon/start",{"url":_tg,"authorized":True})
+    ck("A4-F6: SSRF "+_tg+" ditolak 400",st==400,str(st))
+# F-09+F-10: pengguna D — pending terenkripsi, sesi lain dicabut saat enable, kode pemulihan 80 bit sekali pakai
+st,_,t=req("POST","/api/auth/register",{"name":"Uji D","email":"ujid@test.id","password":"KataSandiKuat123!"})
+tokD=json.loads(t).get("token"); verify_via_log("ujid@test.id")
+st,_,t=req("POST","/api/auth/login",{"email":"ujid@test.id","password":"KataSandiKuat123!"})
+tokD2=json.loads(t).get("token")
+st,_,t=req("POST","/api/auth/2fa/setup",{"password":"KataSandiKuat123!"},tokD); _secD=json.loads(t).get("secret") or ""
+db=json.load(open(os.environ.get("SIAP_TEST_DB","/tmp/auditA/data/db.json")))
+_ud=[u for u in db["users"] if u["email"]=="ujid@test.id"][0]
+ck("A4-F9: secret pending terenkripsi + kedaluwarsa",str(_ud.get("twofaPending","")).startswith("enc:v1:") and bool(_ud.get("twofaPendingExp")))
+_kD=_b64.b32decode(_secD); _ctrD=int(time.time())//30
+_hD=_hmac.new(_kD,_st.pack(">Q",_ctrD),_hl.sha1).digest(); _oD=_hD[-1]&15
+_codeD=str(((_hD[_oD]&127)<<24|(_hD[_oD+1]&255)<<16|(_hD[_oD+2]&255)<<8|(_hD[_oD+3]&255))%1000000).zfill(6)
+st,_,t=req("POST","/api/auth/2fa/enable",{"code":_codeD,"password":"KataSandiKuat123!"},tokD)
+_recD=json.loads(t).get("recoveryCodes") or []
+ck("A4-F10: kode pemulihan format 80 bit",bool(_recD) and bool(re.match(r"^[0-9A-F]{5}(-[0-9A-F]{5}){3}$",_recD[0])),str(_recD[:1]))
+st,_,t=req("GET","/api/auth/me",tok=tokD2)
+ck("A4-F9: sesi lain dicabut sesudah 2FA aktif",st==401,str(st))
+st,_,t=req("POST","/api/auth/login",{"email":"ujid@test.id","password":"KataSandiKuat123!","code":_recD[0] if _recD else ""})
+ck("A4-F10: masuk dengan kode pemulihan",st==200 and bool(json.loads(t).get("token")),str(st))
+st,_,t=req("POST","/api/auth/login",{"email":"ujid@test.id","password":"KataSandiKuat123!","code":_recD[0] if _recD else ""})
+ck("A4-F10: kode pemulihan pakai ulang ditolak",st==401,str(st))
+# F-07: bukan pemilik tidak bisa unduh cadangan
+st,_,t=req("GET","/api/admin/backup",tok=tokB)
+ck("A4-F7: cadangan pemilik ditolak untuk bukan pemilik",st==403,str(st))
+# F-11: token ganti-email tidak terbakar pada konflik 409
+st,_,t=req("POST","/api/auth/change-email",{"newEmail":"bebas@test.id","password":"KataSandiKuat123!"},tokD)
+_tkCE=log_token("bebas@test.id")
+st,_,t=req("POST","/api/auth/register",{"name":"Uji E","email":"bebas@test.id","password":"KataSandiKuat123!"},hdr={"X-Forwarded-For":"8.8.8.8"})
+tokE=json.loads(t).get("token")
+st,_,t=req("POST","/api/auth/verify",{"token":_tkCE or ""})
+ck("A4-F11: konfirmasi ganti-email konflik 409",st==409,str(st))
+st,_,t=req("POST","/api/auth/delete-account",{"password":"KataSandiKuat123!"},tokE)
+st,_,t=req("POST","/api/auth/verify",{"token":_tkCE or ""})
+ck("A4-F11: token sama berhasil sesudah email bebas",st==200 and json.loads(t).get("changed")==True,str(st))
+# F-08: token reset lama dibatalkan saat token baru terbit (terakhir: mengubah kata sandi B)
+req("POST","/api/auth/forgot",{"email":"ujib2@test.id"})
+_tkR1=log_token("ujib2@test.id","reset?token=")
+req("POST","/api/auth/forgot",{"email":"ujib2@test.id"})
+_tkR2=log_token("ujib2@test.id","reset?token=")
+st,_,t=req("POST","/api/auth/reset",{"token":_tkR1 or "","password":"KataSandiBaru456!"})
+ck("A4-F8: token reset lama ditolak",st==400,str(st))
+st,_,t=req("POST","/api/auth/reset",{"token":_tkR2 or "","password":"KataSandiBaru456!"})
+ck("A4-F8: token reset terbaru diterima",st==200,str(st))
+print(f"\nAUDIT PUTARAN 4 DINAMIS: {ok} lulus kumulatif, {fail} gagal")
+
 print(f"\nTOTAL: {ok} lulus, {fail} gagal")
