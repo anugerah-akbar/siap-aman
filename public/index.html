@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>SIAP Aman — Pemeriksa Keamanan Web</title>
-<meta name="description" content="SIAP Aman memeriksa keamanan situs web secara pasif: HTTPS, sertifikat TLS, header keamanan, cookie, dan security.txt. Skor 0–100, bukti teknis, dan laporan siap kirim untuk program bug bounty.">
+<meta name="description" content="Pemeriksa keamanan web lapisan standar: hingga 41 pemeriksaan pasif, skor jujur 0–100, bukti teknis, dan laporan dwibahasa siap kirim.">
 <meta property="og:title" content="SIAP Aman — Pemeriksa Keamanan Web">
 <meta property="og:description" content="Periksa keamanan situsmu dalam hitungan detik. Skor, bukti teknis, dan laporan profesional siap kirim.">
 <meta property="og:type" content="website">
@@ -13,8 +13,16 @@
 <link rel="canonical" href="__BASE__/">
 <meta name="app-version" content="__APPVER__">
 <meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="SIAP Aman — Pemeriksa Keamanan Web">
+<meta name="twitter:description" content="Periksa keamanan situsmu dalam hitungan detik. Skor, bukti teknis, dan laporan profesional siap kirim.">
+<meta name="twitter:image" content="__BASE__/og-image.png">
+<meta property="og:image:alt" content="SIAP Aman — Pemeriksa Keamanan Web">
+<meta property="og:locale" content="id_ID">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"WebApplication","name":"SIAP Aman","applicationCategory":"SecurityApplication","operatingSystem":"Web","inLanguage":["id","en"],"offers":{"@type":"Offer","price":"0","priceCurrency":"IDR"},"publisher":{"@type":"Organization","name":"SIAP — Sistem Informasi Akbar Platform"}}</script>
 <link rel="manifest" href="/manifest.webmanifest">
-<meta name="theme-color" content="#121614">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#121614">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#f7f9f8">
 <link rel="icon" href="/logo-icon.webp">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <meta name="mobile-web-app-capable" content="yes">
@@ -38,7 +46,7 @@ footer a:hover{color:var(--ok)}
 ::placeholder{color:var(--muted);opacity:1}
 .wrap{max-width:880px;margin:0 auto;padding:16px}
 .topbar{display:flex;align-items:center;justify-content:space-between;padding:calc(14px + env(safe-area-inset-top)) 16px 14px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:5}
-.topbar img{height:34px}
+.topbar img{height:34px;width:auto}
 .nav{display:flex;gap:6px;flex-wrap:wrap}
 .nav a{color:var(--muted);text-decoration:none;font-size:14px;padding:12px 12px;border-radius:8px;display:inline-flex;align-items:center;min-height:44px}
 .nav a.on,.nav a.on:visited{color:#fff!important;background:#0d7a34}
@@ -266,10 +274,10 @@ h1,h2{scroll-margin-top:88px}body{touch-action:manipulation}
 </head>
 <body>
 <header class="topbar">
-  <a href="#/"><img id="brandLogo" src="/logo-wordmark-putih.webp" alt="SIAP Aman"></a>
+  <a href="#/"><img id="brandLogo" src="/logo-wordmark-putih.webp" alt="SIAP Aman" width="660" height="220"></a>
   <div class="topright"><nav class="nav" id="nav"></nav><button class="langBtn" id="langBtn" title="Ganti bahasa / Switch language" aria-label="Ganti bahasa / Switch language">ID</button><button class="themeBtn" id="themeBtn" title="Ganti tema" aria-label="Ganti tema gelap atau terang"></button></div>
 </header>
-<main class="wrap" id="app"></main>
+<main class="wrap" id="app"><noscript><div class="card"><h1>SIAP Aman — Pemeriksa Keamanan Web</h1><p>SIAP Aman memeriksa keamanan situs web secara pasif: HTTPS, sertifikat TLS, header keamanan, cookie, security.txt, dan paparan lainnya — 41 pemeriksaan, skor jujur 0–100, bukti teknis, dan laporan dwibahasa siap kirim untuk program bug bounty yang sah. Aktifkan JavaScript untuk memakai pemeriksa.</p></div></noscript></main>
 <nav class="bottomnav" id="bottomNav" aria-label="Navigasi utama"></nav>
 <footer>SIAP Aman · Sistem Informasi Akbar Platform<br><a href="#/syarat">Syarat Layanan</a> · <a href="#/privasi">Kebijakan Privasi</a> · <a href="#/kontak">Kontak</a></footer>
 

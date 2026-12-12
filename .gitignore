@@ -1,0 +1,8 @@
+db.json
+db.json.bak
+db.json.tmp
+backups/
+data/
+*-cache.json
+.totp-key
+.env

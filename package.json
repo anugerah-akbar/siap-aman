@@ -1,12 +1,15 @@
 {
   "description": "Aplikasi pemeriksa keamanan web pasif untuk persiapan laporan bug bounty yang sah",
   "engines": {
-    "node": ">=18"
+    "node": ">=22"
   },
   "main": "server.js",
   "name": "siap-aman",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "check": "node --check server.js && node --check public/app.js",
+    "test": "python3 tests/regression-tahapA.py"
   },
-  "version": "1.17.18"
+  "version": "1.18.0",
+  "license": "UNLICENSED"
 }

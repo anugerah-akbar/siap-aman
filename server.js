@@ -15,7 +15,8 @@ const { URL } = require("url");
 const zlib = require("zlib");
 
 const PORT = process.env.PORT || 3000;
-const APP_VERSION = "1.17.18";
+const APP_VERSION = "1.18.0";
+const STARTED_AT = Date.now();
 const APP_URL = process.env.APP_URL || ("http://localhost:" + PORT);
 const PUBLIC_DIR = path.join(__dirname, "public");
 const DATA_DIR = process.env.DATA_DIR || __dirname;
@@ -25,8 +26,8 @@ const CACHE_FILE = path.join(DATA_DIR, "programs-cache.json");
 const PROGRAMS_BASE = JSON.parse(fs.readFileSync(path.join(__dirname, "programs.json"), "utf8"));
 
 // ---------- Database berkas (struktur siap dipindah ke SQLite/PostgreSQL) ----------
-let db = { users: [], sessions: [], resets: [], scans: [], schedules: [], notifications: [], teams: [], errors: [], verifies: [] };
-function ensureDb(){ for(const k of ["users","sessions","resets","scans","schedules","notifications","teams","errors","verifies"]) if(!Array.isArray(db[k])) db[k]=[]; }
+let db = { schemaVersion: 1, users: [], sessions: [], resets: [], scans: [], schedules: [], notifications: [], teams: [], errors: [], verifies: [], learnProgress: {} };
+function ensureDb(){ for(const k of ["users","sessions","resets","scans","schedules","notifications","teams","errors","verifies"]) if(!Array.isArray(db[k])) db[k]=[]; if(!db.learnProgress||typeof db.learnProgress!=="object") db.learnProgress={}; if(!db.schemaVersion) db.schemaVersion=1; }
 function loadDbFile(file){ try { const d = JSON.parse(fs.readFileSync(file, "utf8")); return d && typeof d === "object" ? d : null; } catch { return null; } }
 let loadedDb = loadDbFile(DB_FILE);
 if (!loadedDb) {
@@ -36,15 +37,18 @@ if (!loadedDb) {
 }
 if (loadedDb) db = Object.assign(db, loadedDb);
 ensureDb();
+let dbSaveOk = true; let dbSaveErrAt = null;
 function saveDb() {
   try {
     const tmp = DB_FILE + ".tmp";
-    const fd = fs.openSync(tmp, "w");
+    const fd = fs.openSync(tmp, "w", 0o600);
     fs.writeSync(fd, JSON.stringify(db, null, 2));
     fs.fsyncSync(fd); fs.closeSync(fd);
+    try { fs.chmodSync(tmp, 0o600); } catch {}
     try { if (fs.existsSync(DB_FILE)) fs.copyFileSync(DB_FILE, DB_FILE + ".bak"); } catch {}
     fs.renameSync(tmp, DB_FILE);
-  } catch {}
+    dbSaveOk = true;
+  } catch (e) { dbSaveOk = false; dbSaveErrAt = nowIso(); console.error("[SIAP Aman] GAGAL menyimpan db.json: " + e.message); }
 }
 const uid = () => Date.now().toString(36) + crypto.randomBytes(6).toString("hex");
 const nowIso = () => new Date().toISOString();
@@ -67,9 +71,13 @@ async function verifyPassword(pw, stored) {
     return test.length === expected.length && crypto.timingSafeEqual(test, expected);
   } catch { return false; }
 }
-function passwordPolicyError(pw) {
+function pwScoreServer(pw){ let sc=0; if(pw.length>=8)sc++; if(pw.length>=12)sc++; if(/[a-z]/.test(pw)&&/[A-Z]/.test(pw))sc++; if(/\d/.test(pw))sc++; if(/[^A-Za-z0-9]/.test(pw))sc++; return Math.min(4,Math.max(0,sc-1)); }
+function passwordPolicyError(pw, email) {
   if (!pw || pw.length < 8) return "Kata sandi minimal 8 karakter.";
   if (pw.length > 128) return "Kata sandi maksimal 128 karakter.";
+  if (pwScoreServer(pw) < 2) return "Kata sandi terlalu lemah. Pakai minimal 8 karakter dengan campuran huruf besar-kecil dan angka.";
+  const local = String(email||"").split("@")[0].toLowerCase();
+  if (local.length >= 4 && pw.toLowerCase().includes(local)) return "Kata sandi tidak boleh memuat nama emailmu.";
   return "";
 }
 // Catatan tradeoff: pemeriksaan HIBP fail-open bila jaringan HIBP gagal, agar pendaftaran tidak terkunci gangguan pihak ketiga; kata sandi tetap wajib lolos kebijakan kekuatan.
@@ -106,8 +114,10 @@ function makeSession(userId, req) {
   saveDb();
   return token;
 }
+let _baseWarned = false;
 function baseUrl(req){
   if (process.env.APP_URL) return process.env.APP_URL.replace(/\/$/, "");
+  if (process.env.NODE_ENV === "production" && !_baseWarned) { _baseWarned = true; console.error("[SIAP Aman] PERINGATAN: APP_URL kosong di produksi — tautan email/canonical bisa menunjuk localhost. Atur APP_URL atau APP_ALLOWED_HOSTS."); }
   const h = String((req && req.headers.host) || "").toLowerCase();
   const allowed = String(process.env.APP_ALLOWED_HOSTS || "").split(",").map((x) => x.trim().toLowerCase()).filter(Boolean);
   return allowed.includes(h) ? "https://" + h : APP_URL;
@@ -132,14 +142,14 @@ async function sendVerifyEmail(user, req, kind, newEmail){
   const subject = en ? (kind==="change-email" ? "Confirm your new SIAP Aman email" : "Confirm your SIAP Aman email") : (kind==="change-email" ? "Konfirmasi email baru SIAP Aman" : "Konfirmasi email SIAP Aman");
   const text = en ? "Hello " + user.name + ",\n\nClick the following link to confirm this email address (valid 24 hours):\n" + link + "\n\nIgnore this email if you did not request it.\n\nSIAP Aman — Sistem Informasi Akbar Platform" : "Halo " + user.name + ",\n\nKlik tautan berikut untuk mengonfirmasi alamat email ini (berlaku 24 jam):\n" + link + "\n\nAbaikan email ini bila kamu tidak memintanya.\n\nSIAP Aman — Sistem Informasi Akbar Platform";
   const ok = await sendEmail(to, subject, text);
-  if(!ok) console.log("[SIAP Aman] Tautan konfirmasi untuk " + to + ": " + link);
+  if(!ok && !process.env.BREVO_API_KEY && !process.env.RESEND_API_KEY) console.log("[SIAP Aman] Tautan konfirmasi untuk " + to + ": " + link);
   return ok;
 }
 function noteNewDevice(user, req){
   const key = sha256(String(req.headers["user-agent"]||"")).slice(0,16);
   user.knownDevices = Array.isArray(user.knownDevices)?user.knownDevices:[];
   const isNew = user.knownDevices.length>0 && !user.knownDevices.includes(key);
-  if(!user.knownDevices.includes(key)) user.knownDevices.push(key);
+  if(!user.knownDevices.includes(key)) { user.knownDevices.push(key); if (user.knownDevices.length > 20) user.knownDevices = user.knownDevices.slice(-20); }
   saveDb();
   if(isNew) sendEmail(user.email, user.lang === "en" ? "New device sign-in — SIAP Aman" : "Masuk dari perangkat baru — SIAP Aman", user.lang === "en" ? "Hello " + user.name + ",\n\nYour SIAP Aman account was just signed in from a new device (" + deviceLabel(req.headers["user-agent"]) + ") on " + new Date().toLocaleString("en-GB") + ".\n\nIf this was not you, change your password and sign out all devices from the My Account page.\n\nSIAP Aman — Sistem Informasi Akbar Platform" : "Halo " + user.name + ",\n\nAkun SIAP Aman kamu baru saja dimasuki dari perangkat baru (" + deviceLabel(req.headers["user-agent"]) + ") pada " + new Date().toLocaleString("id-ID") + ".\n\nBila ini bukan kamu, segera ganti kata sandi dan keluarkan semua perangkat dari halaman Akun Saya.\n\nSIAP Aman — Sistem Informasi Akbar Platform");
 }
@@ -161,12 +171,12 @@ function loginBlocked(email, ip) {
 }
 function noteLoginFail(email, ip) {
   const k = loginKey(email, ip);
-  const a = loginAttempts.get(k) || { count: 0, until: 0 };
+  const a = loginAttempts.get(k) || { count: 0, until: 0 }; a.last = Date.now();
   a.count += 1;
   if (a.count >= 5) { a.until = Date.now() + 15 * 60 * 1000; a.count = 0; }
   loginAttempts.set(k, a);
   const gk = "email|" + email;
-  const g = loginAttempts.get(gk) || { count: 0, until: 0 };
+  const g = loginAttempts.get(gk) || { count: 0, until: 0 }; g.last = Date.now();
   g.count += 1;
   if (g.count >= 10) { g.until = Date.now() + 15 * 60 * 1000; g.count = 0; }
   loginAttempts.set(gk, g);
@@ -193,7 +203,7 @@ function rateConsume(key) {
 }
 setInterval(() => {
   const now = Date.now();
-  for (const [k, a] of loginAttempts) if (a.until && a.until < now - 3600e3) loginAttempts.delete(k);
+  for (const [k, a] of loginAttempts) if ((a.until && a.until < now - 3600e3) || (a.last && a.last < now - 3600e3)) loginAttempts.delete(k);
   // Jendela terpanjang kuota anon 24 jam — pembersihan jangan memangkas lebih pendek dari itu.
   for (const [k, arr] of rateBuckets) { const f = arr.filter(t => now - t < 86400e3); if (!f.length) rateBuckets.delete(k); else rateBuckets.set(k, f); }
 }, 10 * 60 * 1000);
@@ -238,7 +248,8 @@ async function makeRecoveryCodes(){
   return { plain, hashed };
 }
 // ---------- Cadangan data berkala (14 hari terakhir) ----------
-function backupDb(){ try{ if (!loadDbFile(DB_FILE)) saveDb(); if (!loadDbFile(DB_FILE)) return; const dir=path.join(DATA_DIR,"backups"); fs.mkdirSync(dir,{recursive:true}); fs.copyFileSync(DB_FILE, path.join(dir,"db-"+new Date().toISOString().slice(0,10)+".json")); const files=fs.readdirSync(dir).filter(x=>x.startsWith("db-")).sort(); while(files.length>14) fs.unlinkSync(path.join(dir,files.shift())); }catch{} }
+let lastBackupAt = null;
+function backupDb(){ try{ if (!loadDbFile(DB_FILE)) saveDb(); const cur=loadDbFile(DB_FILE); if (!cur) return; const dir=path.join(DATA_DIR,"backups"); fs.mkdirSync(dir,{recursive:true}); const dest=path.join(dir,"db-"+new Date().toISOString().slice(0,10)+".json"); const prev=loadDbFile(dest); if (prev && (prev.users||[]).length > (cur.users||[]).length) { console.error("[SIAP Aman] Cadangan hari ini tidak ditimpa: db saat ini lebih kosong dari cadangan."); return; } fs.copyFileSync(DB_FILE, dest); lastBackupAt=nowIso(); const files=fs.readdirSync(dir).filter(x=>x.startsWith("db-")).sort(); while(files.length>14) fs.unlinkSync(path.join(dir,files.shift())); }catch(e){ console.error("[SIAP Aman] GAGAL mencadangkan db: "+e.message); } }
 function scrubUserFromBackups(userId){ // UU PDP: hapus jejak pengguna dari cadangan harian + .bak
   const scrub = (d) => { if (!d || typeof d !== "object") return d; for (const k of ["users","sessions","scans","schedules","notifications","verifies","resets"]) if (Array.isArray(d[k])) d[k] = d[k].filter((x) => (k === "users" ? x.id : x.userId) !== userId); if (d.learnProgress) delete d.learnProgress[userId]; if (Array.isArray(d.teams)) { for (const t of d.teams) t.members = (t.members || []).filter((m) => m.userId !== userId); d.teams = d.teams.filter((t) => t.members.length > 0); } return d; };
   try { const bak = loadDbFile(DB_FILE + ".bak"); if (bak) fs.writeFileSync(DB_FILE + ".bak", JSON.stringify(scrub(bak), null, 2)); } catch {}
@@ -246,7 +257,7 @@ function scrubUserFromBackups(userId){ // UU PDP: hapus jejak pengguna dari cada
 }
 setInterval(backupDb, 24*3600*1000); setTimeout(backupDb, 5000);
 
-function isOwner(u){ const oe=(process.env.OWNER_EMAIL||"").toLowerCase(); return !!oe && u.email===oe; } // gagal-tertutup: tanpa OWNER_EMAIL tidak ada pemilik
+function isOwner(u){ const oe=(process.env.OWNER_EMAIL||"").toLowerCase(); return !!oe && u.email===oe && u.emailVerified!==false; } // gagal-tertutup: tanpa OWNER_EMAIL tidak ada pemilik
 function planOf(u) { return isOwner(u) ? "pro" : u.plan; }
 function publicUser(u) { const ms = new Date(); ms.setDate(1); ms.setHours(0, 0, 0, 0); return { id: u.id, name: u.name, email: u.email, plan: planOf(u), createdAt: u.createdAt, twofa: !!u.twofaSecret, lang: u.lang||"id", hasApiKey: !!u.apiKeyHash, apiKeyLast4: u.apiKeyLast4 || "", isOwner: isOwner(u), emailVerified: u.emailVerified !== false, webhookUrl: u.webhookUrl || "", scansThisMonth: db.scans.filter((x) => x.userId === u.id && new Date(x.scannedAt) >= ms).length }; }
 function logError(pathname, message){ try{ db.errors.unshift({ id: uid(), at: nowIso(), path: pathname||"", message: String(message||"").slice(0,300) }); db.errors=db.errors.slice(0,100); saveDb(); }catch{} }
@@ -257,11 +268,16 @@ function notify(userId, title, body, titleEn, bodyEn){
   saveDb();
 }
 function senderAddr(){ const f = process.env.EMAIL_FROM || ""; const m = /<([^>]+)>/.exec(f); return m ? m[1] : f; }
+function emailHtml(text){
+  const escH=(t)=>String(t).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+  const paras=String(text).split(/\n\n+/).map((par)=>"<p style=\"margin:0 0 14px;line-height:1.55\">"+escH(par).replace(/(https?:\/\/[^\s]+)/g,"<a href=\"$1\" style=\"color:#0d7a34\">$1</a>").replace(/\n/g,"<br>")+"</p>").join("");
+  return "<!DOCTYPE html><html><body style=\"margin:0;padding:24px;background:#f7f9f8;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#14211a\"><div style=\"max-width:520px;margin:0 auto;background:#ffffff;border:1px solid #d8e2db;border-radius:14px;padding:24px\"><div style=\"font-weight:700;font-size:18px;margin-bottom:16px\">SIAP <span style=\"color:#0d7a34\">Aman</span></div>"+paras+"</div></body></html>";
+}
 function sendEmail(to, subject, text){
   const brevoKey = process.env.BREVO_API_KEY;
   if (brevoKey) {
     return new Promise((resolve) => {
-      const body = JSON.stringify({ sender: { name: "SIAP Aman", email: senderAddr() }, to: [{ email: to }], subject, textContent: text });
+      const body = JSON.stringify({ sender: { name: "SIAP Aman", email: senderAddr() }, to: [{ email: to }], subject, textContent: text, htmlContent: emailHtml(text), replyTo: { email: process.env.CONTACT_EMAIL || process.env.OWNER_EMAIL || senderAddr() } });
       const req = https.request("https://api.brevo.com/v3/smtp/email", { method: "POST", timeout: 5000, headers: { "api-key": brevoKey, "Content-Type": "application/json", Accept: "application/json" } }, (res) => { res.resume(); resolve(res.statusCode < 300); });
       req.on("timeout", () => { req.destroy(); resolve(false); }); req.on("error", () => resolve(false)); req.end(body);
     });
@@ -269,7 +285,7 @@ function sendEmail(to, subject, text){
   const key = process.env.RESEND_API_KEY;
   if (!key) { console.log("[SIAP Aman] Email untuk " + to + ": " + subject); return Promise.resolve(false); }
   return new Promise((resolve) => {
-    const body = JSON.stringify({ from: process.env.EMAIL_FROM || "SIAP Aman <onboarding@resend.dev>", to: [to], subject, text });
+    const body = JSON.stringify({ from: process.env.EMAIL_FROM || "SIAP Aman <onboarding@resend.dev>", to: [to], subject, text, html: emailHtml(text), reply_to: process.env.CONTACT_EMAIL || process.env.OWNER_EMAIL || undefined });
     const req = https.request("https://api.resend.com/emails", { method: "POST", timeout: 5000, headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" } }, (res) => { res.resume(); resolve(res.statusCode < 300); });
     req.on("timeout", () => { req.destroy(); resolve(false); }); req.on("error", () => resolve(false)); req.end(body);
   });
@@ -278,7 +294,7 @@ function sendEmail(to, subject, text){
 // ---------- Email reset (Brevo/Resend gratis bila kuncinya diatur) ----------
 function sendResetEmail(email, link, lang) {
   const text = "Halo,\n\nKlik tautan berikut untuk membuat kata sandi baru (berlaku 1 jam):\n" + link + "\n\nAbaikan email ini bila kamu tidak memintanya.\n\nSIAP Aman — Sistem Informasi Akbar Platform";
-  return sendEmail(email, lang === "en" ? "Reset your SIAP Aman password" : "Atur ulang kata sandi SIAP Aman", lang === "en" ? "Hello,\n\nClick the following link to create a new password (valid 1 hour):\n" + link + "\n\nIgnore this email if you did not request it.\n\nSIAP Aman — Sistem Informasi Akbar Platform" : text).then((ok) => { if (!ok) console.log("[SIAP Aman] Tautan reset untuk " + email + ": " + link); return ok; });
+  return sendEmail(email, lang === "en" ? "Reset your SIAP Aman password" : "Atur ulang kata sandi SIAP Aman", lang === "en" ? "Hello,\n\nClick the following link to create a new password (valid 1 hour):\n" + link + "\n\nIgnore this email if you did not request it.\n\nSIAP Aman — Sistem Informasi Akbar Platform" : text).then((ok) => { if (!ok && !process.env.BREVO_API_KEY && !process.env.RESEND_API_KEY) console.log("[SIAP Aman] Tautan reset untuk " + email + ": " + link); return ok; });
 }
 
 // ---------- Pemeriksaan situs (pasif) ----------
@@ -328,6 +344,7 @@ function isPrivateIp(ip) {
   return true; // bukan IP valid -> anggap tidak aman
 }
 const dnsCache = new Map();
+function dnsCacheSet(k,v){ if (dnsCache.size >= 1000) dnsCache.delete(dnsCache.keys().next().value); dnsCache.set(k,v); }
 async function resolvePublic(hostname) {
   const host = String(hostname || "").toLowerCase().replace(/\.$/, "");
   if (!host) return null;
@@ -339,7 +356,7 @@ async function resolvePublic(hostname) {
     const addrs = await dns.lookup(host, { all: true, verbatim: true });
     if (addrs.length && addrs.every(a => !isPrivateIp(a.address))) value = { ip: addrs[0].address, family: addrs[0].family };
   } catch { value = null; }
-  dnsCache.set(host, { at: Date.now(), value });
+  dnsCacheSet(host, { at: Date.now(), value });
   return value;
 }
 function pinnedLookup(ip, family) {
@@ -1346,6 +1363,7 @@ const server = http.createServer(async (req, res) => {
   res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
   res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
   const u = new URL(req.url, "http://localhost");
+  if (req.method === "POST" && u.pathname.startsWith("/api/") && req.headers.authorization && rateLimited("authpost|" + sha256(String(req.headers.authorization)).slice(0, 16), 600, 60e3)) { res.writeHead(429, { "Content-Type": "application/json", "Cache-Control": "no-store" }); return res.end(JSON.stringify({ error: "Terlalu banyak permintaan. Tunggu sebentar.", code: "auth.rate" })); }
   const sendJson = (code, obj, extraHeaders) => { if (res.headersSent || res.writableEnded) return; res.writeHead(code, Object.assign({ "Content-Type": "application/json", "Cache-Control": "no-store" }, extraHeaders || {})); res.end(JSON.stringify(obj)); };
   const readBody = () => new Promise((resolve, reject) => { let b = ""; let size = 0; let over = false; req.on("data", (c) => { size += c.length; if (size > 65536) { if (!over) { over = true; try { res.writeHead(413, { "Content-Type": "application/json; charset=utf-8" }); res.end(JSON.stringify({ error: "Isi permintaan terlalu besar.", code: "generic" })); } catch {} reject(Object.assign(new Error("tooLarge"), { tooLarge: true })); } } else b += c; }); req.on("end", () => { if (over) return; if (!b.trim()) return resolve({}); try { resolve(JSON.parse(b)); } catch { try { res.writeHead(400, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" }); res.end(JSON.stringify({ error: "Isi permintaan bukan JSON yang valid.", code: "auth.badJson" })); } catch {} reject(Object.assign(new Error("badJson"), { badJson: true })); } }); req.on("error", () => resolve({})); });
   const me = () => userFromReq(req);
@@ -1376,8 +1394,8 @@ const server = http.createServer(async (req, res) => {
       if (String(name || "").trim().length > 100) return sendJson(400, { error: "Nama maksimal 100 karakter.", code: "auth.badEmail" });
       if (!(await checkTurnstile(turnstileToken, clientIp(req)))) return sendJson(400, { error: "Verifikasi anti-bot gagal. Muat ulang halaman dan coba lagi.", code: "auth.turnstile" });
       const em = String(email || "").trim().toLowerCase();
-      if (!name || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) return sendJson(400, { error: "Nama dan email yang valid wajib diisi.", code: "auth.badEmail" });
-      const pwErr = passwordPolicyError(String(password || ""));
+      if (!name || !(em.length<=254&&/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em))) return sendJson(400, { error: "Nama dan email yang valid wajib diisi.", code: "auth.badEmail" });
+      const pwErr = passwordPolicyError(String(password || ""), em);
       if (pwErr) return sendJson(400, { error: pwErr, code: "auth.weakPw" });
       if (db.users.some((x) => x.email === em)) return sendJson(409, { error: "Email sudah terdaftar. Silakan masuk.", code: "auth.emailTaken" });
       if (await passwordBreached(String(password))) return sendJson(400, { error: "Kata sandi ini pernah bocor di internet. Pakai kata sandi lain yang belum pernah dipakai.", code: "auth.breachedPw" });
@@ -1423,21 +1441,24 @@ const server = http.createServer(async (req, res) => {
         const token = crypto.randomBytes(32).toString("hex");
         db.resets.push({ id: uid(), userId: user.id, tokenHash: sha256(token), expiresAt: new Date(Date.now() + 3600e3).toISOString(), used: false });
         saveDb();
-        await sendResetEmail(em, baseUrl(req) + "/#/reset?token=" + token, user.lang);
+        sendResetEmail(em, baseUrl(req) + "/#/reset?token=" + token, user.lang).catch(() => {}); // jawab dulu: waktu respons tidak membocorkan email terdaftar
       }
       return sendJson(200, { ok: true, message: "Bila email terdaftar, tautan reset sudah dikirim. Tautan berlaku 1 jam." });
     }
     if (u.pathname === "/api/auth/reset" && req.method === "POST") {
+      if (rateLimited("reset|" + clientIp(req), 20, 3600e3)) return sendJson(429, { error: "Terlalu banyak percobaan. Coba lagi nanti.", code: "auth.rate" });
       const { token, password } = await readBody();
-      const pwErr = passwordPolicyError(String(password || ""));
-      if (pwErr) return sendJson(400, { error: pwErr, code: "auth.weakPw" });
       const r = db.resets.find((x) => x.tokenHash === sha256(String(token || "")) && !x.used && new Date(x.expiresAt) > new Date());
       if (!r) return sendJson(400, { error: "Tautan reset tidak berlaku atau sudah kedaluwarsa.", code: "auth.resetInvalid" });
+      const rUser = db.users.find((x) => x.id === r.userId);
+      const pwErr = passwordPolicyError(String(password || ""), rUser ? rUser.email : "");
+      if (pwErr) return sendJson(400, { error: pwErr, code: "auth.weakPw" });
       if (await passwordBreached(String(password))) return sendJson(400, { error: "Kata sandi ini pernah bocor di internet. Pakai kata sandi lain yang belum pernah dipakai.", code: "auth.breachedPw" });
       const user = db.users.find((x) => x.id === r.userId);
       user.passwordHash = await hashPassword(String(password));
       user.emailVerified = true;
       r.used = true;
+      delete user.apiKeyHash; delete user.apiKeyLast4; // kunci API ikut dicabut saat kata sandi diatur ulang
       db.sessions = db.sessions.filter((s) => s.userId !== user.id);
       saveDb();
       sendEmail(user.email, user.lang === "en" ? "Password reset — SIAP Aman" : "Kata sandi diatur ulang — SIAP Aman", user.lang === "en" ? "Hello " + user.name + ",\n\nYour SIAP Aman password was just reset on " + new Date().toLocaleString("en-GB") + ". All devices have been signed out.\n\nIf this was not you, contact the platform owner and secure your email.\n\nSIAP Aman — Sistem Informasi Akbar Platform" : "Halo " + user.name + ",\n\nKata sandi akun SIAP Aman kamu baru saja diatur ulang pada " + new Date().toLocaleString("id-ID") + ". Semua perangkat telah dikeluarkan.\n\nBila ini bukan kamu, segera hubungi pemilik platform dan amankan emailmu.\n\nSIAP Aman — Sistem Informasi Akbar Platform");
@@ -1448,10 +1469,11 @@ const server = http.createServer(async (req, res) => {
       if (ratePeek("chgpw|" + user.id, 5, 15 * 60e3).limited) return sendJson(429, { error: "Terlalu banyak percobaan. Coba lagi 15 menit lagi.", code: "auth.rate" });
       const { oldPassword, newPassword } = await readBody();
       if (!(await verifyPassword(String(oldPassword || ""), user.passwordHash))) { rateConsume("chgpw|" + user.id); return sendJson(401, { error: "Kata sandi lama salah.", code: "auth.badCreds" }); }
-      const pwErr2 = passwordPolicyError(String(newPassword || ""));
+      const pwErr2 = passwordPolicyError(String(newPassword || ""), user.email);
       if (pwErr2) return sendJson(400, { error: pwErr2 === "Kata sandi minimal 8 karakter." ? "Kata sandi baru minimal 8 karakter." : pwErr2, code: "auth.weakPw" });
       if (await passwordBreached(String(newPassword))) return sendJson(400, { error: "Kata sandi ini pernah bocor di internet. Pakai kata sandi lain yang belum pernah dipakai.", code: "auth.breachedPw" });
       user.passwordHash = await hashPassword(String(newPassword));
+      delete user.apiKeyHash; delete user.apiKeyLast4; // kunci API ikut dicabut saat kata sandi diganti
       const mCur = /^Bearer\s+(.+)$/.exec(req.headers.authorization || "");
       db.sessions = db.sessions.filter((s) => s.userId !== user.id || (mCur && s.tokenHash === sha256(mCur[1])));
       saveDb();
@@ -1538,6 +1560,7 @@ const server = http.createServer(async (req, res) => {
       return sendJson(200, { ok: true });
     }
     if (u.pathname === "/api/auth/verify" && req.method === "POST") {
+      if (rateLimited("verify|" + clientIp(req), 30, 3600e3)) return sendJson(429, { error: "Terlalu banyak percobaan. Coba lagi nanti.", code: "auth.rate" });
       const { token } = await readBody();
       const v = db.verifies.find((x) => x.tokenHash === sha256(String(token || "")) && !x.used && new Date(x.expiresAt) > new Date());
       if (!v) return sendJson(400, { error: "Tautan konfirmasi tidak berlaku atau sudah kedaluwarsa. Minta tautan baru dari halaman Akun Saya." });
@@ -1568,7 +1591,7 @@ const server = http.createServer(async (req, res) => {
       if (ratePeek("chgemail|" + user.id, 5, 15 * 60e3).limited) return sendJson(429, { error: "Terlalu banyak percobaan. Coba lagi 15 menit lagi.", code: "auth.rate" });
       const { newEmail, password } = await readBody();
       const em = String(newEmail || "").trim().toLowerCase();
-      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) return sendJson(400, { error: "Masukkan alamat email baru yang valid." });
+      if (!(em.length<=254&&/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em))) return sendJson(400, { error: "Masukkan alamat email baru yang valid." });
       if (em === user.email) return sendJson(400, { error: "Email baru sama dengan email sekarang." });
       if (db.users.some((x) => x.email === em)) return sendJson(409, { error: "Email itu sudah terdaftar. Gunakan email lain." });
       if (!(await verifyPassword(String(password || ""), user.passwordHash))) { rateConsume("chgemail|" + user.id); return sendJson(401, { error: "Kata sandi salah.", code: "auth.badCreds" }); }
@@ -1728,8 +1751,8 @@ const server = http.createServer(async (req, res) => {
       for (const s of mine) { (byHost[s.host] = byHost[s.host] || []).push({ score: s.score, scannedAt: s.scannedAt }); }
       for (const k of Object.keys(byHost)) byHost[k].sort((a, b) => new Date(a.scannedAt) - new Date(b.scannedAt));
       const latest = mine[0] || null;
-      const counts = { tinggi: 0, sedang: 0, rendah: 0, lolos: 0 };
-      if (latest) for (const f of latest.findings) { if (f.status === "lolos") counts.lolos++; else if (counts[f.severity] !== undefined) counts[f.severity]++; }
+      const counts = { tinggi: 0, sedang: 0, rendah: 0, lolos: 0, info: 0 };
+      if (latest) for (const f of latest.findings) { if (f.status === "lolos") counts.lolos++; else if (f.status === "info") counts.info++; else if (counts[f.severity] !== undefined) counts[f.severity]++; }
       const monthStart = new Date(); monthStart.setDate(1); monthStart.setHours(0, 0, 0, 0);
       const used = mine.filter((s) => new Date(s.scannedAt) >= monthStart).length;
       return sendJson(200, { trend: byHost, latest, counts, used, limit: planOf(user) === "gratis" ? 10 : null });
@@ -1737,9 +1760,12 @@ const server = http.createServer(async (req, res) => {
 
     // ---------- Konfigurasi publik & status ----------
     if (u.pathname === "/api/config" && req.method === "GET") return sendJson(200, { googleClientId: process.env.GOOGLE_CLIENT_ID || "", turnstileSiteKey: process.env.TURNSTILE_SITE_KEY || "", version: APP_VERSION, contactEmail: process.env.CONTACT_EMAIL || process.env.OWNER_EMAIL || "" });
+    if (u.pathname === "/health" && req.method === "GET") return sendJson(dbSaveOk ? 200 : 503, { ok: dbSaveOk, version: APP_VERSION, uptimeSec: Math.floor((Date.now() - STARTED_AT) / 1000) });
     if (u.pathname === "/api/status" && req.method === "GET") {
       const recentErrors = db.errors.filter((e) => Date.now() - new Date(e.at).getTime() < 3600e3).length;
-      return sendJson(200, { app: "ok", scan: lastScanOkAt ? "ok" : "belum-ada-pemeriksaan", email: (process.env.BREVO_API_KEY || process.env.RESEND_API_KEY) ? "ok" : "mode-catatan", lastScanOkAt, checkedAt: nowIso(), version: APP_VERSION });
+      let dbBytes = 0; try { dbBytes = fs.statSync(DB_FILE).size; } catch {}
+      const degraded = !dbSaveOk || recentErrors >= 10;
+      return sendJson(200, { app: degraded ? "terganggu" : "ok", scan: lastScanOkAt ? "ok" : "belum-ada-pemeriksaan", email: (process.env.BREVO_API_KEY || process.env.RESEND_API_KEY) ? "ok" : "mode-catatan", lastScanOkAt, checkedAt: nowIso(), version: APP_VERSION, recentErrors, dbBytes, lastBackupAt, uptimeSec: Math.floor((Date.now() - STARTED_AT) / 1000) });
     }
     if (u.pathname === "/api/admin/errors" && req.method === "GET") {
       const user = needAuth(); if (!user) return;
@@ -1748,6 +1774,7 @@ const server = http.createServer(async (req, res) => {
     }
     // ---------- Masuk dengan Google ----------
     if (u.pathname === "/api/auth/google" && req.method === "POST") {
+      if (rateLimited("google|" + clientIp(req), 30, 3600e3)) return sendJson(429, { error: "Terlalu banyak percobaan. Coba lagi nanti.", code: "auth.rate" });
       const clientId = process.env.GOOGLE_CLIENT_ID || "";
       if (!clientId) return sendJson(501, { error: "Masuk Google belum diaktifkan pemilik platform (GOOGLE_CLIENT_ID belum diatur)." });
       const { credential, code } = await readBody();
@@ -1780,8 +1807,12 @@ const server = http.createServer(async (req, res) => {
     if (u.pathname === "/api/auth/apikey" && req.method === "POST") {
       const user = needAuth(); if (!user) return;
       if (!needVerified(user)) return;
+      const { password } = await readBody();
+      if (rateLimited("apikey|" + user.id, 10, 3600e3)) return sendJson(429, { error: "Terlalu banyak percobaan. Coba lagi nanti." });
+      if (!(await verifyPassword(String(password || ""), user.passwordHash))) return sendJson(401, { error: "Kata sandi salah. Kunci API hanya dibuat sesudah kata sandi benar.", code: "auth.badCreds" });
       const key = "siap_live_" + crypto.randomBytes(20).toString("hex");
-      user.apiKeyHash = sha256(key); user.apiKeyLast4 = key.slice(-4); saveDb();
+      user.apiKeyHash = sha256(key); user.apiKeyLast4 = key.slice(-4); user.apiKeyCreatedAt = nowIso(); saveDb();
+      sendEmail(user.email, user.lang === "en" ? "New API key created — SIAP Aman" : "Kunci API baru dibuat — SIAP Aman", (user.lang === "en" ? "Hello " + user.name + ",\n\nA new SIAP Aman API key was just created for your account. If this was not you, delete the key and change your password from the My Account page: " : "Halo " + user.name + ",\n\nKunci API SIAP Aman baru saja dibuat untuk akunmu. Bila ini bukan kamu, hapus kunci itu dan ganti kata sandi dari halaman Akun Saya: ") + (process.env.APP_URL || "") + "/#/akun\n\nSIAP Aman — Sistem Informasi Akbar Platform").catch(() => {});
       return sendJson(200, { apiKey: key, note: "Simpan kunci ini sekarang; kunci tidak ditampilkan lagi." });
     }
     if (u.pathname === "/api/auth/apikey" && req.method === "DELETE") {
@@ -1829,6 +1860,7 @@ const server = http.createServer(async (req, res) => {
       if (vt.error) return sendJson(400, { error: vt.error, code: vt.code });
       const mine = db.schedules.filter((x) => x.userId === user.id);
       if (planOf(user) === "gratis" && mine.length >= 1) return sendJson(403, { error: "Paket Gratis maksimal 1 jadwal. Naik ke Pro untuk jadwal tanpa batas." });
+      if (mine.length >= 50) return sendJson(400, { error: "Maksimal 50 jadwal per akun." });
       const f = ["harian", "mingguan", "bulanan"].includes(freq) ? freq : "mingguan";
       const stepMs = f === "harian" ? 86400e3 : f === "bulanan" ? 30 * 86400e3 : 7 * 86400e3;
       const sch = { id: uid(), userId: user.id, target: vt.target, freq: f, active: true, createdAt: nowIso(), nextRun: new Date(Date.now() + stepMs).toISOString(), lastRun: null, lastScore: null };
@@ -1900,9 +1932,12 @@ const server = http.createServer(async (req, res) => {
       if (!team) return sendJson(404, { error: "Buat tim dulu." });
       const me = team.members.find((m) => m.userId === user.id);
       if (!me || me.role === "anggota") return sendJson(403, { error: "Hanya pemilik dan admin yang bisa mengundang." });
+      if (rateLimited("invite|" + user.id, 20, 3600e3)) return sendJson(429, { error: "Terlalu banyak undangan. Coba lagi nanti." });
+      if (team.members.length >= 50) return sendJson(400, { error: "Tim sudah penuh (maksimal 50 anggota)." });
       const { email, role } = await readBody();
+      if (role === "admin" && me.role !== "pemilik") return sendJson(403, { error: "Hanya pemilik tim yang bisa mengangkat admin." });
       const em = String(email || "").trim().toLowerCase();
-      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) return sendJson(400, { error: "Email tidak valid." });
+      if (!(em.length<=254&&/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em))) return sendJson(400, { error: "Email tidak valid." });
       if (team.members.some((m) => m.email === em)) return sendJson(409, { error: "Email itu sudah anggota tim." });
       const target = db.users.find((x) => x.email === em);
       team.members.push({ userId: target ? target.id : "pending:" + em, email: em, role: role === "admin" ? "admin" : "anggota", status: "diundang" });
@@ -2013,6 +2048,9 @@ const server = http.createServer(async (req, res) => {
               .replace(/<meta property="og:description" content="[^"]*">/, '<meta property="og:description" content="' + escA(desc) + '">')
               .replace(/<meta name="twitter:title" content="[^"]*">/, '<meta name="twitter:title" content="' + escA(title) + '">')
               .replace(/<meta name="twitter:description" content="[^"]*">/, '<meta name="twitter:description" content="' + escA(desc) + '">')
+              .replace(/<meta name="description" content="[^"]*">/, '<meta name="description" content="' + escA(desc) + '">')
+              .replace(/<link rel="canonical" href="[^"]*">/, '<link rel="canonical" href="' + baseUrl(req) + "/r/" + sc.publicId + '">')
+              .replace(/<meta property="og:url" content="[^"]*">/, '<meta property="og:url" content="' + baseUrl(req) + "/r/" + sc.publicId + '">')
               .replace(/<title>[^<]*<\/title>/, "<title>" + escA(title) + "</title>");
           }
         }
@@ -2034,8 +2072,10 @@ async function runScheduledScans() {
     try {
       const schUser = db.users.find((x) => x.id === sch.userId);
       if (schUser && planOf(schUser) === "gratis") { const ms = new Date(); ms.setDate(1); ms.setHours(0, 0, 0, 0); const usedSch = db.scans.filter((x) => x.userId === sch.userId && new Date(x.scannedAt) >= ms).length; if (usedSch >= 10) { const stepMsQ = sch.freq === "harian" ? 86400e3 : sch.freq === "bulanan" ? 30 * 86400e3 : 7 * 86400e3; sch.nextRun = new Date(now + stepMsQ).toISOString(); sch.lastStatus = "kuota"; saveDb(); notify(sch.userId, "Pemeriksaan terjadwal dilewati: kuota Gratis bulan ini habis", "Jadwal " + sch.target + " dilewati karena batas 10 pemeriksaan paket Gratis bulan ini tercapai. Naik ke Pro untuk tanpa batas.", "Scheduled scan skipped: free monthly quota reached", "The schedule for " + sch.target + " was skipped because the free plan limit of 10 scans this month was reached."); continue; } }
+      if ([...scanJobs.values()].filter((j) => j.status === "berjalan").length >= 3) continue; // penuh: coba lagi menit berikutnya, jadwal tidak digeser
       const job = { id: uid(), userId: sch.userId, target: sch.target, status: "berjalan", percent: 0, stepIndex: 0, stepLabel: "Menyiapkan", steps: ["Koneksi HTTPS", "Pengalihan HTTP ke HTTPS", "Sertifikat TLS", "Header keamanan", "Cookie & security.txt", "Paparan & konten", "Menyusun laporan"], cancelled: false };
-      await runScan(job);
+      scanJobs.set(job.id, job);
+      try { await runScan(job); } finally { job.finishedAt = Date.now(); }
       const res = db.scans.find((x) => x.id === job.resultId);
       sch.lastRun = nowIso(); sch.lastScore = res ? res.score : null;
       const stepMs = sch.freq === "harian" ? 86400e3 : sch.freq === "bulanan" ? 30 * 86400e3 : 7 * 86400e3;
@@ -2052,7 +2092,7 @@ async function runScheduledScans() {
           const titleEn = "Scheduled scan: " + sch.target;
           const bodyEn = "A scheduled scan found changes" + (dropped ? ": score dropped " + Math.abs(res.changes.scoreDelta) + " points" : "") + (highNew ? "; new findings: " + res.changes.newFindings.map((t) => t.titleEn || t.title || t).join(", ") : "") + ". Open SIAP Aman for details.";
           notify(sch.userId, title, body, titleEn, bodyEn);
-          if (user) await sendEmail(user.email, "[SIAP Aman] " + (user.lang === "en" ? titleEn : title), (user.lang === "en" ? bodyEn : body) + "\n\nSIAP Aman — Sistem Informasi Akbar Platform");
+          if (user) await sendEmail(user.email, "[SIAP Aman] " + (user.lang === "en" ? titleEn : title), (user.lang === "en" ? bodyEn : body) + "\n\n" + (user.lang === "en" ? "View the result: " : "Lihat hasilnya: ") + (process.env.APP_URL || "") + "/r/" + (res.publicId || "") + "\n\nSIAP Aman — Sistem Informasi Akbar Platform");
           if (user && user.webhookUrl) await sendWebhook(user, { event: "scan.change", app: "SIAP Aman", host: res.host, target: res.target, score: res.score, grade: res.grade, prevScore: res.changes ? res.changes.prevScore : null, scoreDelta: res.changes ? res.changes.scoreDelta : null, newFindings: res.changes ? res.changes.newFindings.map((t) => t.title || t) : [], url: (process.env.APP_URL || "") + "/r/" + (res.publicId || ""), scannedAt: res.scannedAt });
         }
       }
@@ -2061,6 +2101,10 @@ async function runScheduledScans() {
   } finally { scheduleRunning = false; }
 }
 setInterval(runScheduledScans, 60 * 1000);
+let shuttingDown = false;
+function gracefulShutdown(sig){ if (shuttingDown) return; shuttingDown = true; console.log("[SIAP Aman] " + sig + " diterima — menyimpan data dan menutup server."); try { saveDb(); } catch {} server.close(() => process.exit(0)); setTimeout(() => process.exit(0), 8000).unref(); }
+process.on("SIGTERM", () => gracefulShutdown("SIGTERM"));
+process.on("SIGINT", () => gracefulShutdown("SIGINT"));
 server.listen(PORT, () => {
   console.log("SIAP Aman berjalan di http://localhost:" + PORT);
   refreshPrograms().then(() => console.log("Info program diperbarui otomatis.")).catch(() => {});

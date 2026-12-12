@@ -1,0 +1,8 @@
+tests
+*.md
+db.json
+db.json.bak
+backups
+data
+.git
+.github

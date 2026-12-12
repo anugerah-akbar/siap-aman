@@ -1,20 +1,31 @@
 services:
   app:
     build: .
+    restart: unless-stopped
     ports:
       - "3000:3000"
     environment:
       - PORT=3000
       - DATA_DIR=/data
-      - BREVO_API_KEY
-      - EMAIL_FROM
-      - OWNER_EMAIL
       - APP_URL
+      - APP_ALLOWED_HOSTS
+      - OWNER_EMAIL
+      - CONTACT_EMAIL
+      - BREVO_API_KEY
       - RESEND_API_KEY
+      - EMAIL_FROM
       - TURNSTILE_SITE_KEY
       - TURNSTILE_SECRET_KEY
       - GOOGLE_CLIENT_ID
+      - URLHAUS_AUTH_KEY
+      - TOTP_ENC_KEY
+      - TRUST_PROXY_HOPS
     volumes:
       - siap-data:/data
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 volumes:
   siap-data:
