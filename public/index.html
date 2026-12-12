@@ -2,7 +2,7 @@
 <html lang="id">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>SIAP Aman — Pemeriksa Keamanan Web</title>
 <meta name="description" content="SIAP Aman memeriksa keamanan situs web secara pasif: HTTPS, sertifikat TLS, header keamanan, cookie, dan security.txt. Skor 0–100, bukti teknis, dan laporan siap kirim untuk program bug bounty.">
 <meta property="og:title" content="SIAP Aman — Pemeriksa Keamanan Web">
@@ -23,14 +23,14 @@
 <meta name="apple-mobile-web-app-title" content="SIAP Aman">
 <script src="/theme.js"></script>
 <style>
-:root{--bg:#121614;--card:#1c221f;--line:#5d6f61;--line-strong:#6b7f72;--text:#f0f5f2;--muted:#bccbc1;--ok:#2fd08c;--bad:#ff6b6b;--warn:#ffb020;--info:#90a4ae;--accent:#17a34a;--input-bg:#141a17;--ev-bg:#0d100e;--danger-bg:#3a2020;--danger-tx:#ff9696}
-html[data-theme="light"]{--bg:#f7f9f8;--card:#ffffff;--line:#7d8f83;--line-strong:#5f7564;--text:#14211a;--muted:#46584c;--ok:#0d7a34;--bad:#b3261e;--warn:#8a5a00;--info:#455a64;--accent:#0d7a34;--input-bg:#ffffff;--ev-bg:#eef4f0;--danger-bg:#fdecec;--danger-tx:#b3261e}
+:root{--bg:#121614;--card:#1c221f;--line:#5d6f61;--line-strong:#6b7f72;--text:#f0f5f2;--muted:#bccbc1;--navmuted:#b4bab5;--ok:#2fd08c;--bad:#ff6b6b;--warn:#ffb020;--info:#90a4ae;--accent:#17a34a;--input-bg:#141a17;--ev-bg:#0d100e;--danger-bg:#3a2020;--danger-tx:#ff9696}
+html[data-theme="light"]{--bg:#f7f9f8;--card:#ffffff;--line:#7d8f83;--line-strong:#5f7564;--text:#14211a;--muted:#46584c;--navmuted:#59625c;--ok:#0d7a34;--bad:#b3261e;--warn:#8a5a00;--info:#455a64;--accent:#0d7a34;--input-bg:#ffffff;--ev-bg:#eef4f0;--danger-bg:#fdecec;--danger-tx:#b3261e}
 *{box-sizing:border-box}
 body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--text)}
 a:not(.btn):not(.menu){color:var(--ok)}a:not(.btn):not(.menu):visited{color:var(--ok)}
 header .nav a,header .nav a:visited{color:var(--muted)}
 header .nav a.on,header .nav a.on:visited{color:#fff}
-nav.bottomnav a,nav.bottomnav a:visited{color:var(--muted)}
+nav.bottomnav a,nav.bottomnav a:visited{color:var(--navmuted)}
 nav.bottomnav a.on,nav.bottomnav a.on:visited{color:var(--ok)}
 main .recent a,main .recent a:visited{color:var(--text)}
 footer a,footer a:visited{color:var(--muted)}
@@ -125,7 +125,7 @@ button:active{transform:scale(.98)}
 @media(max-width:640px){
   .topbar nav{display:none}
   .bottomnav{display:flex;gap:2px;position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);z-index:50;padding:6px 4px calc(6px + env(safe-area-inset-bottom))}
-  .bottomnav a{flex:1;color:var(--muted);font-size:11px;line-height:1.1;overflow-wrap:anywhere;text-align:center;padding:8px 1px;text-decoration:none;min-height:52px;display:flex;align-items:center;justify-content:center;min-width:0}.bottomnav a.on{color:var(--ok);font-weight:700;box-shadow:inset 0 3px 0 var(--ok)}
+  .bottomnav a{flex:1;color:var(--navmuted);font-size:11px;line-height:1.1;overflow-wrap:anywhere;text-align:center;padding:8px 1px;text-decoration:none;min-height:52px;display:flex;align-items:center;justify-content:center;min-width:0}.bottomnav a.on{color:var(--ok);font-weight:700;box-shadow:inset 0 3px 0 var(--ok)}
   .bottomnav button.on{color:var(--ok)}
   body{padding-bottom:76px}
 }
@@ -261,6 +261,7 @@ p>a:only-child,.newsrow>a,.recent p>a{display:inline-flex;align-items:center;min
 .flash{animation:flashbg 2.4s ease}@keyframes flashbg{0%,60%{box-shadow:0 0 0 3px var(--ok)}100%{box-shadow:none}}
 .filtrow.sticky{position:sticky;top:63px;background:var(--card);z-index:4;padding:8px 0}
 @media (max-width:480px){.learnrow .muted{display:block;margin-top:4px}}
+h1,h2{scroll-margin-top:88px}body{touch-action:manipulation}
 </style>
 </head>
 <body>

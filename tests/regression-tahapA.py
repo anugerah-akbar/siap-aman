@@ -76,6 +76,7 @@ def tm(email):
 ta=tm("tidakada@test.id"); tb=tm("ujia@test.id")
 ck("timing login setara (dummy scrypt)",ta>0.02 and abs(ta-tb)<0.25,f"{ta:.3f} vs {tb:.3f}")
 
+
 print(f"\nTOTAL: {ok} lulus, {fail} gagal")
 
 # --- Pemeriksaan tetap Tahap B (statis, 2026-12-10) ---
@@ -348,7 +349,7 @@ ck("A5-J13: konfirmasi sebelum buat ulang kunci", "confirmDialog" in _seg5(_app5
 ck("A5-J9: toast kemajuan belajar", 'L("Tersimpan — ","Saved — ")' in _app5)
 ck("A5-J8: jadwal baru disorot", 'classList.add("flash")' in _app5)
 ck("A5-J6: aksi publik di bawah skor", 'id="pubCopyTop"' in _seg5(_app5, "async function viewPublic", "async function viewHasil"))
-ck("A5-T1: warna navigasi menang spesifisitas", "nav.bottomnav a,nav.bottomnav a:visited{color:var(--muted)}" in _idx5)
+ck("A5-T1: warna navigasi menang spesifisitas", "nav.bottomnav a,nav.bottomnav a:visited{color:var(--navmuted)}" in _idx5)
 ck("A5-T2: --line kontras non-teks", "--line:#5d6f61" in _idx5 and "--line:#7d8f83" in _idx5)
 ck("A5-T3: pwmeter on3 terang", ".pwmeter i.on3{background:#7cb342}" in _idx5)
 ck("A5-T4: KPI 128px", "minmax(128px,1fr)" in _idx5)
@@ -356,7 +357,7 @@ ck("A5-T5: tren radius adaptif", "Math.max(20,Math.min(46,spacing/2))" in _app5)
 ck("A5-T6: 2FA+Kunci API di seksi Keamanan", _app5.index('id="twofaBox"') < _app5.index('sechead">${L("Preferensi"') and _app5.index('id="apiKeyBox"') < _app5.index('sechead">${L("Preferensi"'))
 ck("A5-T7: Google tema+locale dinamis", "filled_black" in _app5 and "locale:LANG" in _app5)
 ck("A5-T8: label EN menu bawah pendek", '"/dasbor":["Dasbor","Dash"]' in _app5 and '"/jadwal":["Jadwal","Sched."]' in _app5)
-ck("A5-T9: versi seragam 1.17.14", _pkg5.get("version") == "1.17.14" and "siap-aman-v1.17.14" in _swt5 and 'APP_VERSION = "1.17.14"' in _srv5)
+ck("A5-T9: versi seragam 1.17.15", _pkg5.get("version") == "1.17.15" and "siap-aman-v1.17.15" in _swt5 and 'APP_VERSION = "1.17.15"' in _srv5)
 ck("A5-S1: Google memeriksa lockout 2FA", 'ratePeek("google2fa|"' in _seg5(_srv5, "/api/auth/google", "/api/auth/lang"))
 ck("A5-S2: baseUrl allowlist host", "APP_ALLOWED_HOSTS" in _seg5(_srv5, "function baseUrl", "function checkTurnstile"))
 ck("A5-S7: API no-store", '"Cache-Control": "no-store"' in _srv5)
@@ -419,3 +420,14 @@ ck("A5-S8: .bak bebas jejak pengguna terhapus", "ujig@test.id" not in _bak)
 print(f"\nAUDIT PUTARAN 5: {ok} lulus kumulatif, {fail} gagal")
 
 print(f"\nTOTAL: {ok} lulus, {fail} gagal")
+
+# --- Pemeriksaan tetap penutup HP fisik (2026-12-12) ---
+import pathlib as _pl6
+_idx2 = _pl6.Path(__file__).resolve().parent.parent.joinpath("public/index.html").read_text(encoding="utf-8")
+_app2 = _pl6.Path(__file__).resolve().parent.parent.joinpath("public/app.js").read_text(encoding="utf-8")
+ck("P6: aplikasi terpasang tidak bisa di-zoom cubitan", "maximum-scale=1, user-scalable=no" in _idx2 and "touch-action:manipulation" in _idx2)
+ck("P6: menu aktif halaman berquery (Hasil->Riwayat)", '.split("?")[0]' in _app2 and '"/hasil":"/riwayat"' in _app2)
+ck("P6: label menu tak aktif netral", "--navmuted:#59625c" in _idx2 and "nav.bottomnav a,nav.bottomnav a:visited{color:var(--navmuted)}" in _idx2)
+ck("P6: judul tidak tertutup bilah atas lengket", "h1,h2{scroll-margin-top:88px}" in _idx2)
+print(f"\nPENUTUP HP FISIK: {ok} lulus kumulatif, {fail} gagal")
+
