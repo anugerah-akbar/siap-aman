@@ -6,7 +6,7 @@ document.addEventListener("keydown",(e)=>{ const m=document.getElementById("logo
 document.addEventListener("click",(e)=>{ const nav=e.target.closest("[data-nav]"); if(nav){ location.hash=nav.dataset.nav; return; } const lo=e.target.closest("[data-open-logout]"); if(lo){ openLogout(); return; } if(e.target.id==="logoutModal"){ closeLogout(); return; } const tip=e.target.closest("[data-tip]"); if(tip){ const el=document.getElementById(tip.dataset.tip); if(el) el.textContent=tip.dataset.tiptext||""; } });
 const app=$("app");
 let token=localStorage.getItem("siap_token")||"";
-let APPVER=(document.querySelector('meta[name="app-version"]')||{}).content||"1.17.17";
+let APPVER=(document.querySelector('meta[name="app-version"]')||{}).content||"1.17.18";
 let CFG={};
 fetch("/api/config").then(r=>r.json()).then(c=>{ CFG=c||{}; if(c&&c.version){ APPVER=c.version; renderChrome(); } }).catch(()=>{});
 let me=null;
@@ -578,7 +578,7 @@ async function viewHasil(){
     app.innerHTML=`<div class="print-head"><img src="/logo-wordmark.webp" alt="SIAP Aman"><div class="ph-meta">${L("Laporan Pemeriksaan Keamanan Web","Web Security Scan Report")}<br>${esc(r.target)}<br>${dts(r.scannedAt)}</div></div>${closeBtn("/dasbor")}
     <h2>${t("hasil")}</h2>
     <div class="card"><div class="score"><div class="num">${r.score}<span style="font-size:15px;color:var(--muted)">/100</span></div><div><div class="grade">${L("Nilai","Grade")} ${esc(r.grade)} — ${gradeL(r.score)}</div><div class="muted">${esc(r.target)} · ${dts(r.scannedAt)}</div>${r.cert?`<div class="muted">${L("Sertifikat","Certificate")}: ${esc(r.cert.issuer)}, ${L("berlaku sampai","valid until")} ${esc(locTgl(r.cert.validTo))}</div>`:""}</div></div></div>
-    <div class="card noprint" id="hasilActions"><div class="btnrow"><button id="pdfTop">${ic("download")} ${L("Cetak / PDF","Print / PDF")}</button><button class="ghost" id="copyTop">${t("salin")}</button><button class="ghost" id="againTop">${t("periksaLain")}</button></div></div>
+    <div class="card noprint" id="hasilActions"><div class="btnrow"><button id="pdfTop">${ic("download")} ${L("Cetak / PDF","Print / PDF")}</button><button class="ghost" id="copyTop">${t("salin")}</button><button class="ghost" id="againTop">${t("periksaLain")}</button></div><div class="btnrow"><button class="danger" id="delHasil">${L("Hapus hasil ini","Delete this result")}</button></div></div>
     <div class="card"><h3 style="margin-top:0">${t("detail")}</h3>
     ${findingsBlock(r)}
     </div>
@@ -602,6 +602,7 @@ async function viewHasil(){
     $("again").onclick=()=>location.hash="#/periksa";
     const at2=$("againTop"); if(at2) at2.onclick=()=>location.hash="#/periksa";
     const ct2=$("copyTop"); if(ct2) ct2.onclick=()=>copyText(reportTxt,L("Laporan tersalin.","Report copied."));
+    const dh=$("delHasil"); if(dh) dh.onclick=async()=>{ if(await confirmDialog(L("Hapus hasil pemeriksaan ini? Tautan publik dan lencananya ikut mati.","Delete this scan result? Its public link and badge will stop working too."))){ const d=busy(dh,L("Menghapus…","Deleting…")); try{ await api("/api/scans/"+r.id,{method:"DELETE"}); toast(L("Hasil pemeriksaan dihapus.","Scan result deleted.")); location.hash="#/riwayat"; }catch(e){ d(); toast(e.message,true); } } };
     const pt=$("pubToggle");
     if(pt) pt.onchange=async()=>{ try{ await api("/api/scans/"+r.id+"/public",{method:"POST",body:{isPublic:pt.checked}}); $("pubOk").textContent=pt.checked?L("Tautan publik aktif.","Public link active."):L("Tautan publik dinonaktifkan.","Public link disabled."); const bw=$("badgeWrap"); if(bw){ bw.innerHTML=pt.checked&&r.publicId?badgeCardHtml(r.publicId):""; if(pt.checked){ bindBadgeCard(); scrollToEl(bw); } } }catch(e){ pt.checked=!pt.checked; toast(e.message,true); } };
   }catch(e){ app.innerHTML=errHtml(e); }
