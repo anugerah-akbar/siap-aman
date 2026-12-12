@@ -6,7 +6,7 @@ document.addEventListener("keydown",(e)=>{ const m=document.getElementById("logo
 document.addEventListener("click",(e)=>{ const nav=e.target.closest("[data-nav]"); if(nav){ location.hash=nav.dataset.nav; return; } const lo=e.target.closest("[data-open-logout]"); if(lo){ openLogout(); return; } if(e.target.id==="logoutModal"){ closeLogout(); return; } const tip=e.target.closest("[data-tip]"); if(tip){ const el=document.getElementById(tip.dataset.tip); if(el) el.textContent=tip.dataset.tiptext||""; } });
 const app=$("app");
 let token=localStorage.getItem("siap_token")||"";
-let APPVER=(document.querySelector('meta[name="app-version"]')||{}).content||"1.17.15";
+let APPVER=(document.querySelector('meta[name="app-version"]')||{}).content||"1.17.16";
 let CFG={};
 fetch("/api/config").then(r=>r.json()).then(c=>{ CFG=c||{}; if(c&&c.version){ APPVER=c.version; renderChrome(); } }).catch(()=>{});
 let me=null;
@@ -166,6 +166,7 @@ function bindAnonScan(){
     const url=$("anonUrl").value.trim();
     if(!url) return setErr("anonErr",L("Masukkan alamat situs dulu.","Enter a site address first."),"anonUrl");
     if(!$("anonAuth").checked) return setErr("anonErr",L("Centang pernyataan izin dulu.","Tick the authorization statement first."),"anonAuth");
+    if(tsBelumSiap("anonErr")) return;
     const doneBusy=busy(go,L("Memeriksa…","Scanning…"));
     try{
       const d=await api("/api/scan/anon/start",{method:"POST",body:{url,authorized:true,turnstileToken:tsToken()}});
@@ -312,6 +313,7 @@ async function assertPwOk(pw){ if(pwScore(pw)<2) throw new Error(L("Kata sandi t
 let tsWidgetId=null;
 async function initTurnstile(){ const box=$("tsBox"); if(!box)return; try{ const cfg=CFG&&CFG.turnstileSiteKey!==undefined?CFG:await api("/api/config"); if(!cfg.turnstileSiteKey){ box.innerHTML=""; return; } const render=()=>{ if(!box.isConnected) return; if(tsWidgetId!==null){ try{ turnstile.remove(tsWidgetId); }catch{} tsWidgetId=null; } const fresh=document.createElement("div"); fresh.id="tsBox"; box.replaceWith(fresh); tsWidgetId=turnstile.render(fresh,{sitekey:cfg.turnstileSiteKey,theme:document.documentElement.dataset.theme==="dark"?"dark":"light",language:LANG==="en"?"en":"id",size:window.innerWidth<640?"compact":"flexible"}); }; if(window.turnstile) render(); else { const s=document.createElement("script"); s.src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit"; s.async=true; s.onload=render; document.head.appendChild(s); } }catch{ box.innerHTML=""; } }
 function tsToken(){ try{ return tsWidgetId!==null?turnstile.getResponse(tsWidgetId)||"":""; }catch{ return ""; } }
+function tsBelumSiap(errId){ if(CFG&&CFG.turnstileSiteKey&&!tsToken()){ setErr(errId,L("Verifikasi anti-bot masih berjalan. Tunggu sampai bertuliskan Berhasil, lalu ketuk lagi.","Anti-bot verification is still running. Wait until it says Success, then tap again.")); scrollToEl($("tsBox")); return true; } return false; }
 function viewPeriksaEmail(){
   app.innerHTML=`<div class="card" style="max-width:460px;margin:24px auto;text-align:center">
   <div style="color:var(--ok)">${ic("check",44)}</div>
@@ -347,7 +349,7 @@ function viewMasuk(){
   <p class="muted">${t("belumAkun")} <a href="#/daftar" style="color:var(--ok)">${t("daftar")}</a></p></div>`;
   initGoogle(); bindEyes(); initTurnstile();
   let needTfa=false;
-  $("fMasuk").onsubmit=async(ev)=>{ ev.preventDefault(); setErr("err",""); const _g=$("go"); const doneBusy=busy(_g,L("Masuk…","Logging in…")); try{ const body={email:$("email").value,password:$("pw").value,turnstileToken:tsToken()}; if(needTfa){ const code=$("tfaCode").value.trim(); if(!code) throw new Error(L("Kode 2FA diperlukan.","2FA code required.")); body.code=code; } const d=await api("/api/auth/login",{method:"POST",body}); if(d.need2fa){ needTfa=true; doneBusy(); $("tfaBox").style.display="block"; $("go").textContent=L("Verifikasi & Masuk","Verify & Log In"); $("tfaCode").focus(); scrollToEl($("tfaBox")); return; } token=d.token; localStorage.setItem("siap_token",token); me=d.user; location.hash="#/dasbor"; }catch(e){ doneBusy(); setErr("err",e.message,needTfa?"tfaCode":focusErrField(e.code,"pw"));} };
+  $("fMasuk").onsubmit=async(ev)=>{ ev.preventDefault(); setErr("err",""); if(tsBelumSiap("err")) return; const _g=$("go"); const doneBusy=busy(_g,L("Masuk…","Logging in…")); try{ const body={email:$("email").value,password:$("pw").value,turnstileToken:tsToken()}; if(needTfa){ const code=$("tfaCode").value.trim(); if(!code) throw new Error(L("Kode 2FA diperlukan.","2FA code required.")); body.code=code; } const d=await api("/api/auth/login",{method:"POST",body}); if(d.need2fa){ needTfa=true; doneBusy(); $("tfaBox").style.display="block"; $("go").textContent=L("Verifikasi & Masuk","Verify & Log In"); $("tfaCode").focus(); scrollToEl($("tfaBox")); return; } token=d.token; localStorage.setItem("siap_token",token); me=d.user; location.hash="#/dasbor"; }catch(e){ doneBusy(); setErr("err",e.message,needTfa?"tfaCode":focusErrField(e.code,"pw"));} };
 }
 function viewDaftar(){
   const planPro=(new URLSearchParams(location.hash.split("?")[1]||"")).get("plan")==="pro";
@@ -364,7 +366,7 @@ function viewDaftar(){
   <button id="go" type="submit">${t("daftar")}</button></form>
   <p class="muted">${t("sudahAkun")} <a href="#/masuk" style="color:var(--ok)">${t("masuk")}</a></p></div>`;
   bindEyes(); bindStrength("pw","meter"); initTurnstile();
-  $("fDaftar").onsubmit=async(ev)=>{ ev.preventDefault(); setErr("err",""); if($("pw").value!==$("pw2").value) return setErr("err",L("Kata sandi tidak sama.","Passwords do not match."),"pw2"); const _g=$("go"); const doneBusy=busy(_g,L("Memeriksa kata sandi…","Checking password…")); try{ await assertPwOk($("pw").value); _g.textContent=L("Mendaftar…","Signing up…"); const d=await api("/api/auth/register",{method:"POST",body:{name:$("name").value,email:$("email").value,password:$("pw").value,turnstileToken:tsToken()}}); token=d.token; localStorage.setItem("siap_token",token); me=d.user; location.hash="#/periksa-email"; }catch(e){ doneBusy(); setErr("err",e.message,focusErrField(e.code,"pw"));} };
+  $("fDaftar").onsubmit=async(ev)=>{ ev.preventDefault(); setErr("err",""); if($("pw").value!==$("pw2").value) return setErr("err",L("Kata sandi tidak sama.","Passwords do not match."),"pw2"); if(tsBelumSiap("err")) return; const _g=$("go"); const doneBusy=busy(_g,L("Memeriksa kata sandi…","Checking password…")); try{ await assertPwOk($("pw").value); _g.textContent=L("Mendaftar…","Signing up…"); const d=await api("/api/auth/register",{method:"POST",body:{name:$("name").value,email:$("email").value,password:$("pw").value,turnstileToken:tsToken()}}); token=d.token; localStorage.setItem("siap_token",token); me=d.user; location.hash="#/periksa-email"; }catch(e){ doneBusy(); setErr("err",e.message,focusErrField(e.code,"pw"));} };
 }
 function viewLupa(){
   app.innerHTML=`<div class="card" style="max-width:460px;margin:24px auto">
