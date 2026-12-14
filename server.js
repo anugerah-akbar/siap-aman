@@ -15,7 +15,7 @@ const { URL } = require("url");
 const zlib = require("zlib");
 
 const PORT = process.env.PORT || 3000;
-const APP_VERSION = "1.18.0";
+const APP_VERSION = "1.18.1";
 const STARTED_AT = Date.now();
 const APP_URL = process.env.APP_URL || ("http://localhost:" + PORT);
 const PUBLIC_DIR = path.join(__dirname, "public");

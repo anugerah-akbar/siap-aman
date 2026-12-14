@@ -10,6 +10,6 @@
     "check": "node --check server.js && node --check public/app.js",
     "test": "python3 tests/regression-tahapA.py"
   },
-  "version": "1.18.0",
+  "version": "1.18.1",
   "license": "UNLICENSED"
 }
